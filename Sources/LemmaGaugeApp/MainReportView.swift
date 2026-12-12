@@ -4,52 +4,65 @@ import LemmaGaugeCore
 import SwiftUI
 
 struct MainReportView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Bindable var viewModel: LemmaGaugeViewModel
     let captureCoordinator: SelectionCaptureCoordinator
     let geminiSettings: GeminiSettingsController
     @State private var copiedConfirmation = false
+    @FocusState private var isReportSearchFocused: Bool
+
+    private var palette: MonochromePalette {
+        MonochromePalette(colorScheme: colorScheme)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             headerBar
-            Divider()
+            Rectangle()
+                .fill(palette.outline)
+                .frame(height: 1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     captureStatusBanner
                     fixedTopMetricsCard
                     liveInputCard
+                    reportSearchFilterBar
                     dynamicReportSections
                 }
                 .padding(20)
             }
         }
+        .background(palette.surface)
+        .foregroundStyle(palette.ink)
+        .tint(palette.ink)
         .frame(minWidth: 520, minHeight: 480)
     }
 
     private var headerBar: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("LemmaGauge")
                     .font(.headline)
+                    .foregroundStyle(palette.ink)
                 HStack(spacing: 6) {
                     Text("Source: \(viewModel.activeCaptureChannel.rawValue)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.secondaryInk)
                     if viewModel.isAnalyzingWithAI {
                         ProgressView()
                             .controlSize(.mini)
                         Text("Analyzing with Gemini…")
-                            .font(.caption)
-                            .foregroundStyle(.blue)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(palette.ink)
                     } else {
                         Text("· AI: \(geminiSettings.readinessSummary)")
-                            .font(.caption)
-                            .foregroundStyle(geminiSettings.isAIAnalysisEnabled ? .green : .secondary)
+                            .font(.caption.weight(geminiSettings.isAIAnalysisEnabled ? .semibold : .regular))
+                            .foregroundStyle(geminiSettings.isAIAnalysisEnabled ? palette.ink : palette.secondaryInk)
                     }
                     if let statusMessage = viewModel.captureStatusMessage ?? viewModel.aiStatusMessage {
-                        Text("· \(statusMessage)")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
+                        Label(statusMessage, systemImage: "exclamationmark.circle")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(palette.ink)
                     }
                 }
             }
@@ -64,8 +77,7 @@ struct MainReportView: View {
                     systemImage: viewModel.isLiveCapturePaused ? "play.fill" : "pause.fill"
                 )
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
+            .buttonStyle(MonochromeOutlinedButtonStyle())
             .accessibilityLabel(viewModel.isLiveCapturePaused ? "Resume live text capture" : "Pause live text capture")
 
             Button {
@@ -83,12 +95,12 @@ struct MainReportView: View {
                     systemImage: copiedConfirmation ? "checkmark" : "doc.on.doc"
                 )
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
+            .buttonStyle(MonochromeOutlinedButtonStyle())
             .accessibilityLabel("Copy numbered statistical report")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
+        .background(palette.surface)
     }
 
     @ViewBuilder
@@ -97,27 +109,23 @@ struct MainReportView: View {
         if captureCoordinator.enableAccessibilityTracking && !captureCoordinator.isAccessibilityTrusted {
             HStack(spacing: 12) {
                 Image(systemName: "hand.raised.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(palette.ink)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Enable Live Highlight Tracking Across Apps")
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(palette.ink)
                     Text("Grant macOS Accessibility access so highlighting text in any app updates both menu bar widgets automatically, or use Opt-In Clipboard Watch in Settings.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.secondaryInk)
                 }
                 Spacer()
                 Button("Grant Access…") {
                     captureCoordinator.requestAccessibilityPermission()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(MonochromePrimaryButtonStyle())
             }
             .padding(12)
-            .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(.orange.opacity(0.35), lineWidth: 0.75)
-            )
+            .monochromeCard(cornerRadius: 10, emphasized: true)
         }
         #endif
     }
@@ -131,7 +139,9 @@ struct MainReportView: View {
                 subtitle: "Fixed Row 1 · Live On-Device",
                 accessibilityIdentifier: "fixed-row-word-count"
             )
-            Divider()
+            Rectangle()
+                .fill(palette.outline)
+                .frame(height: 1)
             metricRow(
                 title: "Character Count",
                 value: "\(viewModel.report.displayedCharacterCount)",
@@ -141,11 +151,7 @@ struct MainReportView: View {
                 accessibilityIdentifier: "fixed-row-character-count"
             )
         }
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(.separator, lineWidth: 0.75)
-        )
+        .monochromeCard(cornerRadius: 12, emphasized: true)
     }
 
     private func metricRow(
@@ -158,13 +164,15 @@ struct MainReportView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.title3.weight(.semibold))
+                    .foregroundStyle(palette.ink)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.secondaryInk)
             }
             Spacer()
             Text(value)
                 .font(.system(size: 28, weight: .bold).monospacedDigit())
+                .foregroundStyle(palette.ink)
                 .contentTransition(.numericText())
         }
         .padding(.horizontal, 16)
@@ -179,34 +187,55 @@ struct MainReportView: View {
             HStack {
                 Text("Analyzed Text")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.ink)
                 Spacer()
                 if !viewModel.sourceText.isEmpty {
                     Button("Clear") {
                         viewModel.clearText()
                     }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
+                    .buttonStyle(MonochromeOutlinedButtonStyle())
                     .accessibilityLabel("Clear analyzed text")
                 }
             }
 
             TextEditor(text: $viewModel.sourceText)
                 .font(.body)
+                .foregroundStyle(palette.ink)
+                .scrollContentBackground(.hidden)
                 .frame(minHeight: 88, maxHeight: 150)
                 .padding(8)
-                .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(.separator, lineWidth: 0.75)
-                )
+                .monochromeInputOutline(cornerRadius: 8)
                 .accessibilityLabel("Text to analyze")
         }
         .padding(14)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(.separator, lineWidth: 0.75)
-        )
+        .monochromeCard(cornerRadius: 12)
+    }
+
+    /// Live search/operator filter bar (works with `Help -> Insert Search Operator`).
+    private var reportSearchFilterBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+                .foregroundStyle(palette.ink)
+            TextField(
+                "Filter report (e.g., category:tropes, source:local, source:ai, word:verb)…",
+                text: $viewModel.reportSearchQuery
+            )
+            .textFieldStyle(.plain)
+            .foregroundStyle(palette.ink)
+            .focused($isReportSearchFocused)
+            .accessibilityLabel("Filter report with search operators")
+
+            if !viewModel.reportSearchQuery.isEmpty {
+                Button("Clear") {
+                    viewModel.clearSearchQuery()
+                }
+                .buttonStyle(MonochromeOutlinedButtonStyle())
+                .accessibilityLabel("Clear report filter")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .monochromeInputOutline(cornerRadius: 10)
     }
 
     /// Alphabetically sorted, relevance-filtered numbered lists.
@@ -216,52 +245,64 @@ struct MainReportView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("No Linguistic Features Detected Yet")
                     .font(.headline)
+                    .foregroundStyle(palette.ink)
                 Text("Highlight text in another app, copy text (with Clipboard Watch enabled), or type above to view live counts and relevant alphabetically sorted linguistic categories.")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(palette.secondaryInk)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(.separator, lineWidth: 0.75)
-            )
+            .monochromeCard(cornerRadius: 12)
+        } else if viewModel.filteredSections.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("No Sections Match Current Filter")
+                    .font(.headline)
+                    .foregroundStyle(palette.ink)
+                Text("Clear the search filter above or adjust operators (e.g., category:, source:local, source:ai, word:).")
+                    .font(.subheadline)
+                    .foregroundStyle(palette.secondaryInk)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .monochromeCard(cornerRadius: 12)
         } else {
-            ForEach(viewModel.report.sections) { section in
+            ForEach(viewModel.filteredSections) { section in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(section.category.displayTitle)
                             .font(.headline)
+                            .foregroundStyle(palette.ink)
                         Spacer()
                         Text(section.source.badgeLabel)
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.secondary.opacity(0.15), in: Capsule())
-                            .foregroundStyle(.secondary)
+                            .font(.caption2.weight(.semibold))
+                            .monochromeBadge(filled: section.source == .geminiAI)
                     }
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    Rectangle()
+                        .fill(palette.outline)
+                        .frame(height: 1)
+
+                    VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text("\(index + 1).")
-                                    .font(.body.monospacedDigit().weight(.medium))
-                                    .foregroundStyle(.secondary)
+                                    .font(.body.monospacedDigit().weight(.semibold))
+                                    .foregroundStyle(palette.secondaryInk)
                                     .frame(minWidth: 24, alignment: .trailing)
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(item.label)
-                                            .font(.body.weight(.medium))
+                                            .font(.body.weight(.semibold))
+                                            .foregroundStyle(palette.ink)
                                         Text(item.value)
                                             .font(.body.monospacedDigit())
-                                            .foregroundStyle(.primary)
+                                            .foregroundStyle(palette.ink)
                                     }
                                     if let detail = item.detail, !detail.isEmpty {
                                         Text(detail)
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(palette.secondaryInk)
                                     }
                                 }
                             }
@@ -271,11 +312,7 @@ struct MainReportView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(.separator, lineWidth: 0.75)
-                )
+                .monochromeCard(cornerRadius: 12)
             }
         }
     }

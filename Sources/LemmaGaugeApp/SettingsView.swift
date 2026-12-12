@@ -3,6 +3,7 @@ import LemmaGaugeCore
 import SwiftUI
 
 struct SettingsView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var showWordCountWidget: Bool
     @Binding var showCharacterCountWidget: Bool
     @Binding var storedCharModeRaw: String
@@ -18,157 +19,167 @@ struct SettingsView: View {
     @State private var apiKeyInput: String = ""
     @State private var showConsentSheet: Bool = false
 
+    private var palette: MonochromePalette {
+        MonochromePalette(colorScheme: colorScheme)
+    }
+
     var body: some View {
-        Form {
-            Section("Menu Bar Widgets") {
-                Toggle("Show Word Count Widget (W)", isOn: $showWordCountWidget)
-                Toggle("Show Character Count Widget (C)", isOn: $showCharacterCountWidget)
-            }
-
-            Section("Counting Rules") {
-                Picker("Character Count Mode", selection: $storedCharModeRaw) {
-                    Text("Including Spaces & Newlines")
-                        .tag(CharacterCountMode.includingWhitespace.rawValue)
-                    Text("Excluding Spaces & Newlines")
-                        .tag(CharacterCountMode.excludingWhitespace.rawValue)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                settingsCard(title: "Menu Bar Widgets") {
+                    Toggle("Show Word Count Widget (W)", isOn: $showWordCountWidget)
+                    Toggle("Show Character Count Widget (C)", isOn: $showCharacterCountWidget)
                 }
-                .pickerStyle(.radioGroup)
-            }
 
-            Section("Live Text Capture & Privacy Guards") {
-                #if !MAC_APP_STORE
-                Toggle("Live Highlight Tracking (Accessibility API)", isOn: $enableAccessibilityTracking)
-                HStack {
-                    Text("Accessibility Permission")
-                    Spacer()
-                    if captureCoordinator.isAccessibilityTrusted {
-                        Label("Granted", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    } else {
-                        Button("Grant Access…") {
-                            captureCoordinator.requestAccessibilityPermission()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                settingsCard(title: "Counting Rules") {
+                    Picker("Character Count Mode", selection: $storedCharModeRaw) {
+                        Text("Including Spaces & Newlines")
+                            .tag(CharacterCountMode.includingWhitespace.rawValue)
+                        Text("Excluding Spaces & Newlines")
+                            .tag(CharacterCountMode.excludingWhitespace.rawValue)
                     }
-                }
-                #endif
-
-                Toggle("Opt-In Clipboard Watch (Sandbox-Safe Fallback)", isOn: $enableOptInClipboardWatch)
-
-                Text("Password managers (Passwords, Keychain Access, 1Password, Bitwarden, KeePassXC), Terminal, macOS Secure Input, and concealed clipboard items are automatically blocked.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Gemini Free AI Analysis (Bring Your Own Key)") {
-                HStack {
-                    Text("AI Status")
-                    Spacer()
-                    Text(geminiSettings.readinessSummary)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            (geminiSettings.isAIAnalysisEnabled ? Color.green : Color.secondary).opacity(0.16),
-                            in: Capsule()
-                        )
-                        .foregroundStyle(geminiSettings.isAIAnalysisEnabled ? .green : .secondary)
+                    .pickerStyle(.radioGroup)
                 }
 
-                if let preview = geminiSettings.maskedKeyPreview {
+                settingsCard(title: "Live Text Capture & Privacy Guards") {
+                    #if !MAC_APP_STORE
+                    Toggle("Live Highlight Tracking (Accessibility API)", isOn: $enableAccessibilityTracking)
                     HStack {
-                        Text("Stored Keychain Key")
+                        Text("Accessibility Permission")
                         Spacer()
-                        Text(preview)
-                            .font(.system(.body, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                        Button("Delete", role: .destructive) {
-                            geminiSettings.deleteAPIKey()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    SecureField("Paste Gemini Free API key", text: $apiKeyInput)
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Gemini Free API key")
-                    Button("Save to Keychain") {
-                        if geminiSettings.saveAPIKey(apiKeyInput) {
-                            apiKeyInput = ""
+                        if captureCoordinator.isAccessibilityTrusted {
+                            Label("Granted", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.semibold))
+                                .monochromeBadge(filled: true)
+                        } else {
+                            Button("Grant Access…") {
+                                captureCoordinator.requestAccessibilityPermission()
+                            }
+                            .buttonStyle(MonochromeOutlinedButtonStyle())
                         }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+                    #endif
 
-                Picker("Free Gemini Model", selection: $storedGeminiModelRaw) {
-                    ForEach(GeminiFreeModel.allCases) { model in
-                        Text(model.displayName).tag(model.rawValue)
-                    }
-                }
+                    Toggle("Opt-In Clipboard Watch (Sandbox-Safe Fallback)", isOn: $enableOptInClipboardWatch)
 
-                if storedGeminiModelRaw == GeminiFreeModel.custom.rawValue {
-                    TextField("Custom model ID (e.g., gemini-3.5-flash-lite)", text: $storedCustomModelID)
-                        .textFieldStyle(.roundedBorder)
-                }
-
-                HStack {
-                    Text("Third-Party AI Data Consent")
-                    Spacer()
-                    if geminiSettings.consentState.hasAcceptedThirdPartyAIConsent {
-                        Label("Opted In", systemImage: "checkmark.shield.fill")
-                            .foregroundStyle(.green)
-                        Button("Revoke") {
-                            geminiSettings.revokeConsent()
-                            storedAIConsentAccepted = false
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    } else {
-                        Button("Review & Enable Consent…") {
-                            showConsentSheet = true
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                    }
-                }
-
-                if let feedback = geminiSettings.statusFeedback {
-                    Text(feedback)
+                    Text("Password managers (Passwords, Keychain Access, 1Password, Bitwarden, KeePassXC), Terminal, macOS Secure Input, and concealed clipboard items are automatically blocked.")
                         .font(.caption)
-                        .foregroundStyle(geminiSettings.isErrorFeedback ? .red : .secondary)
+                        .foregroundStyle(palette.secondaryInk)
                 }
-            }
 
-            Section("About, Privacy & Support") {
-                HStack {
-                    Text("Privacy Policy")
-                    Spacer()
-                    Link(
-                        "View Privacy Policy",
-                        destination: URL(string: "https://www.curatedtech.au/p/lemmagauge-privacy-policy.html")!
-                    )
+                settingsCard(title: "Gemini Free AI Analysis (Bring Your Own Key)") {
+                    HStack {
+                        Text("AI Status")
+                        Spacer()
+                        Text(geminiSettings.readinessSummary)
+                            .font(.caption.weight(.semibold))
+                            .monochromeBadge(filled: geminiSettings.isAIAnalysisEnabled)
+                    }
+
+                    if let preview = geminiSettings.maskedKeyPreview {
+                        HStack {
+                            Text("Stored Keychain Key")
+                            Spacer()
+                            Text(preview)
+                                .font(.system(.body, design: .monospaced))
+                                .foregroundStyle(palette.secondaryInk)
+                            Button("Delete") {
+                                geminiSettings.deleteAPIKey()
+                            }
+                            .buttonStyle(MonochromeOutlinedButtonStyle())
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        SecureField("Paste Gemini Free API key", text: $apiKeyInput)
+                            .textFieldStyle(.plain)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .monochromeInputOutline(cornerRadius: 8)
+                            .accessibilityLabel("Gemini Free API key")
+                        Button("Save to Keychain") {
+                            if geminiSettings.saveAPIKey(apiKeyInput) {
+                                apiKeyInput = ""
+                            }
+                        }
+                        .buttonStyle(MonochromePrimaryButtonStyle())
+                        .disabled(apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    Picker("Free Gemini Model", selection: $storedGeminiModelRaw) {
+                        ForEach(GeminiFreeModel.allCases) { model in
+                            Text(model.displayName).tag(model.rawValue)
+                        }
+                    }
+
+                    if storedGeminiModelRaw == GeminiFreeModel.custom.rawValue {
+                        TextField("Custom model ID (e.g., gemini-3.5-flash-lite)", text: $storedCustomModelID)
+                            .textFieldStyle(.plain)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .monochromeInputOutline(cornerRadius: 8)
+                    }
+
+                    HStack {
+                        Text("Third-Party AI Data Consent")
+                        Spacer()
+                        if geminiSettings.consentState.hasAcceptedThirdPartyAIConsent {
+                            Label("Opted In", systemImage: "checkmark.shield.fill")
+                                .font(.caption.weight(.semibold))
+                                .monochromeBadge(filled: true)
+                            Button("Revoke") {
+                                geminiSettings.revokeConsent()
+                                storedAIConsentAccepted = false
+                            }
+                            .buttonStyle(MonochromeOutlinedButtonStyle())
+                        } else {
+                            Button("Review & Enable Consent…") {
+                                showConsentSheet = true
+                            }
+                            .buttonStyle(MonochromeOutlinedButtonStyle())
+                        }
+                    }
+
+                    if let feedback = geminiSettings.statusFeedback {
+                        Label(
+                            feedback,
+                            systemImage: geminiSettings.isErrorFeedback ? "exclamationmark.triangle.fill" : "info.circle"
+                        )
+                        .font(.caption.weight(geminiSettings.isErrorFeedback ? .semibold : .regular))
+                        .foregroundStyle(palette.ink)
+                    }
                 }
-                HStack {
-                    Text("Support & Security")
-                    Spacer()
-                    Link(
-                        "Report an Issue or Vulnerability",
-                        destination: URL(string: "https://github.com/crispvane-labs/lemmagauge/issues")!
-                    )
+
+                settingsCard(title: "About, Privacy & Support") {
+                    HStack {
+                        Text("Privacy Policy")
+                        Spacer()
+                        Link(
+                            "View Privacy Policy",
+                            destination: URL(string: "https://www.curatedtech.au/p/lemmagauge-privacy-policy.html")!
+                        )
+                        .underline()
+                    }
+                    HStack {
+                        Text("Support & Security")
+                        Spacer()
+                        Link(
+                            "Report an Issue or Vulnerability",
+                            destination: URL(string: "https://github.com/crispvane-labs/lemmagauge/issues")!
+                        )
+                        .underline()
+                    }
+                    Text("LemmaGauge operates locally with zero developer telemetry or analytics. Deep AI linguistic analysis is strictly optional, advisory-only, and labeled on-screen.")
+                        .font(.caption)
+                        .foregroundStyle(palette.secondaryInk)
                 }
-                Text("LemmaGauge operates locally with zero developer telemetry or analytics. Deep AI linguistic analysis is strictly optional, advisory-only, and labeled on-screen.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
+            .padding(18)
         }
-        .formStyle(.grouped)
-        .frame(width: 540, height: 640)
-        .padding(8)
+        .background(palette.surface)
+        .foregroundStyle(palette.ink)
+        .tint(palette.ink)
+        .frame(width: 560, height: 640)
         .sheet(isPresented: $showConsentSheet) {
             AIConsentSheet(
                 onAccept: {
@@ -183,6 +194,24 @@ struct SettingsView: View {
                 }
             )
         }
+    }
+
+    private func settingsCard<Content: View>(
+        title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(palette.ink)
+            Rectangle()
+                .fill(palette.outline)
+                .frame(height: 1)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .monochromeCard(cornerRadius: 12)
     }
 }
 #endif

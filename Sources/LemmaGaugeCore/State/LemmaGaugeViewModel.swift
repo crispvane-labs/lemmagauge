@@ -23,6 +23,7 @@ public final class LemmaGaugeViewModel {
     public var isLiveCapturePaused: Bool
     public var activeCaptureChannel: CaptureChannel
     public var captureStatusMessage: String?
+    public var reportSearchQuery: String = ""
 
     public private(set) var isAnalyzingWithAI: Bool = false
     public private(set) var aiStatusMessage: String?
@@ -117,6 +118,25 @@ public final class LemmaGaugeViewModel {
         if newText != sourceText {
             sourceText = newText
         }
+    }
+
+    /// Sections filtered by `reportSearchQuery` (while keeping Fixed Rows 1-2 untouched).
+    public var filteredSections: [ReportSection] {
+        ReportSearchFilter(query: reportSearchQuery).apply(to: report.sections)
+    }
+
+    /// Inserts a search operator from `Help -> Insert Search Operator` into the active report search query.
+    public func insertSearchOperator(_ op: ReportSearchOperator) {
+        let trimmed = reportSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            reportSearchQuery = op.insertionSnippet
+        } else if !trimmed.localizedCaseInsensitiveContains(op.insertionSnippet) {
+            reportSearchQuery = "\(trimmed) \(op.insertionSnippet)"
+        }
+    }
+
+    public func clearSearchQuery() {
+        reportSearchQuery = ""
     }
 
     public func clearText() {

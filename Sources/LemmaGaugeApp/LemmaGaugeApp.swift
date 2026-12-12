@@ -24,13 +24,16 @@ final class LemmaGaugeAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct LemmaGaugeApp: App {
     static let mainWindowID = "main-report"
+    static let helpWindowID = "help-viewer"
 
     @NSApplicationDelegateAdaptor(LemmaGaugeAppDelegate.self) private var appDelegate
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openURL) private var openURL
 
     @State private var viewModel = LemmaGaugeViewModel()
     @State private var captureCoordinator = SelectionCaptureCoordinator()
     @State private var geminiSettings = GeminiSettingsController()
+    @State private var helpState = HelpViewerState()
 
     @AppStorage("showWordCountWidget") private var showWordCountWidget = true
     @AppStorage("showCharacterCountWidget") private var showCharacterCountWidget = true
@@ -83,7 +86,7 @@ struct LemmaGaugeApp: App {
                 geminiSettings.customModelID = newValue
             }
         }
-        .defaultSize(width: 680, height: 640)
+        .defaultSize(width: 680, height: 660)
         .commands {
             CommandGroup(after: .windowList) {
                 Button("Show LemmaGauge Report") {
@@ -97,7 +100,126 @@ struct LemmaGaugeApp: App {
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
             }
+
+            // App Menu Bar: Help Section
+            // macOS renders its native Help Search box at the very top automatically;
+            // Search Help… is fixed as the top custom item, followed by the 8 items sorted alphabetically.
+            CommandGroup(replacing: .help) {
+                Button("Search Help…") {
+                    openHelpSearch()
+                }
+                .keyboardShortcut("?", modifiers: [.command, .shift])
+
+                Divider()
+
+                // 1. About
+                Button(HelpMenuItem.about.title) {
+                    openHelpTopic("about-lemmagauge")
+                }
+
+                // 2. Features and Usage guide
+                Menu(HelpMenuItem.featuresAndUsageGuide.title) {
+                    Button("Quick Start & Menu Bar Widgets") {
+                        openHelpTopic("features-quickstart")
+                    }
+                    Button("Live Highlighting & Sandbox Modes") {
+                        openHelpTopic("features-capture-modes")
+                    }
+                    Button("Alphabetical 11-Category Report Guide") {
+                        openHelpTopic("features-11-categories")
+                    }
+                    Button("BYOK Gemini Free API Setup") {
+                        openHelpTopic("features-gemini-setup")
+                    }
+                }
+
+                // 3. Insert Search Operator
+                Menu(HelpMenuItem.insertSearchOperator.title) {
+                    ForEach(ReportSearchOperator.allCases) { op in
+                        Button(op.menuTitle) {
+                            viewModel.insertSearchOperator(op)
+                            openAndFocusMainWindow()
+                        }
+                    }
+                    Divider()
+                    Button("Clear Search Filter") {
+                        viewModel.clearSearchQuery()
+                        openAndFocusMainWindow()
+                    }
+                }
+
+                // 4. Legal & Licenses
+                Menu(HelpMenuItem.legalAndLicenses.title) {
+                    Button("MIT Software License") {
+                        openHelpTopic("legal-mit-license")
+                    }
+                    Button("Trademark & Brand Notice") {
+                        openHelpTopic("legal-trademark-notice")
+                    }
+                    Button("Australian Consumer Law & Statutory Rights") {
+                        openHelpTopic("legal-acl-rights")
+                    }
+                }
+
+                // 5. Privacy & Security
+                Menu(HelpMenuItem.privacyAndSecurity.title) {
+                    Button("Zero-PII Local-First Architecture") {
+                        openHelpTopic("privacy-zero-pii")
+                    }
+                    Button("Sensitive App & Password Protection") {
+                        openHelpTopic("privacy-sensitive-filter")
+                    }
+                    Button("EU CRA Vulnerability Disclosure") {
+                        openHelpTopic("privacy-eu-cra")
+                    }
+                    Divider()
+                    Button("Open Hosted Privacy Policy…") {
+                        if let url = URL(string: "https://www.curatedtech.au/p/lemmagauge-privacy-policy.html") {
+                            openURL(url)
+                        }
+                    }
+                }
+
+                // 6. Report a Concern
+                Menu(HelpMenuItem.reportAConcern.title) {
+                    Button("Report a Bug or UX Issue…") {
+                        if let url = URL(string: "https://github.com/crispvane-labs/lemmagauge/issues") {
+                            openURL(url)
+                        }
+                    }
+                    Button("Report a Security Vulnerability (Private)…") {
+                        if let url = URL(string: "https://github.com/crispvane-labs/lemmagauge/security/advisories/new") {
+                            openURL(url)
+                        }
+                    }
+                    Divider()
+                    Button("Copy Diagnostic Summary (Zero-PII)") {
+                        copyZeroPIIDiagnostics()
+                    }
+                }
+
+                // 7. Search Operator & Command Reference
+                Button(HelpMenuItem.searchOperatorAndCommandReference.title) {
+                    openHelpTopic("search-operator-reference")
+                }
+
+                // 8. Third Party Notices & Consent
+                Menu(HelpMenuItem.thirdPartyNoticesAndConsent.title) {
+                    Button("Third-Party Notices & SBOM") {
+                        openHelpTopic("third-party-notices")
+                    }
+                    Button("Apple Guideline 5.1.2(i) AI Consent Disclosure") {
+                        openHelpTopic("third-party-ai-consent")
+                    }
+                }
+            }
         }
+
+        // Single Searchable Help Viewer Window
+        Window("LemmaGauge Help", id: Self.helpWindowID) {
+            HelpViewerWindow(helpState: helpState)
+        }
+        .defaultSize(width: 720, height: 500)
 
         // Menu Bar Widget 1: Dynamic Live Word Count
         MenuBarExtra(isInserted: $showWordCountWidget) {
@@ -169,10 +291,38 @@ struct LemmaGaugeApp: App {
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
+    private func openHelpTopic(_ topicID: String) {
+        helpState.openTopic(topicID)
+        openWindow(id: Self.helpWindowID)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    private func openHelpSearch() {
+        helpState.openSearch()
+        openWindow(id: Self.helpWindowID)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
     private func copyReportToPasteboard() {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(viewModel.report.formattedNumberedReport(), forType: .string)
+    }
+
+    private func copyZeroPIIDiagnostics() {
+        #if MAC_APP_STORE
+        let channel = "Mac App Store (App Sandbox)"
+        #else
+        let channel = "Direct Notarized (Hardened Runtime)"
+        #endif
+        let summary = ZeroPIIDiagnosticBuilder.build(
+            channel: channel,
+            aiReadiness: geminiSettings.readinessSummary,
+            isLiveCapturePaused: viewModel.isLiveCapturePaused
+        )
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(summary, forType: .string)
     }
 }
 #endif
