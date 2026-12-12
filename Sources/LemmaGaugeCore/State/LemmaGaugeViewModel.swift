@@ -19,6 +19,9 @@ public final class LemmaGaugeViewModel {
 
     public var showWordCountWidget: Bool
     public var showCharacterCountWidget: Bool
+    public var isLiveCapturePaused: Bool
+    public var activeCaptureChannel: CaptureChannel
+    public var captureStatusMessage: String?
 
     public private(set) var report: AnalysisReport
 
@@ -29,6 +32,7 @@ public final class LemmaGaugeViewModel {
         characterCountMode: CharacterCountMode = .includingWhitespace,
         showWordCountWidget: Bool = true,
         showCharacterCountWidget: Bool = true,
+        isLiveCapturePaused: Bool = false,
         engine: LocalLinguisticEngine = LocalLinguisticEngine()
     ) {
         self.engine = engine
@@ -36,6 +40,9 @@ public final class LemmaGaugeViewModel {
         self.characterCountMode = characterCountMode
         self.showWordCountWidget = showWordCountWidget
         self.showCharacterCountWidget = showCharacterCountWidget
+        self.isLiveCapturePaused = isLiveCapturePaused
+        self.activeCaptureChannel = .manual
+        self.captureStatusMessage = nil
         self.report = engine.analyze(initialText, characterCountMode: characterCountMode)
     }
 
@@ -66,8 +73,32 @@ public final class LemmaGaugeViewModel {
         sourceText = newText
     }
 
+    /// Applies text received from Accessibility live highlight, opt-in clipboard, or macOS Services.
+    /// Respects pause state and never overwrites text when a sensitive/protected field blocks capture.
+    public func applyCapturedText(
+        _ newText: String?,
+        channel: CaptureChannel,
+        blockedReason: String? = nil
+    ) {
+        guard !isLiveCapturePaused else { return }
+
+        if let blockedReason {
+            captureStatusMessage = blockedReason
+            return
+        }
+
+        captureStatusMessage = nil
+        guard let newText else { return }
+        activeCaptureChannel = channel
+        if newText != sourceText {
+            sourceText = newText
+        }
+    }
+
     public func clearText() {
         sourceText = ""
+        activeCaptureChannel = .manual
+        captureStatusMessage = nil
     }
 
     private func recomputeLocalReport() {

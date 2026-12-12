@@ -29,33 +29,46 @@ struct LemmaGaugeApp: App {
     @Environment(\.openWindow) private var openWindow
 
     @State private var viewModel = LemmaGaugeViewModel()
+    @State private var captureCoordinator = SelectionCaptureCoordinator()
     @AppStorage("showWordCountWidget") private var showWordCountWidget = true
     @AppStorage("showCharacterCountWidget") private var showCharacterCountWidget = true
     @AppStorage("characterCountMode") private var storedCharModeRaw = CharacterCountMode.includingWhitespace.rawValue
+    @AppStorage("enableAccessibilityTracking") private var enableAccessibilityTracking = true
+    @AppStorage("enableOptInClipboardWatch") private var enableOptInClipboardWatch = false
 
     var body: some Scene {
         // Single Main Report Window
         Window("LemmaGauge", id: Self.mainWindowID) {
-            MainReportView(viewModel: viewModel)
-                .onAppear {
-                    syncPreferencesToViewModel()
-                    appDelegate.onReopenMainWindow = { [openWindow] in
-                        openWindow(id: Self.mainWindowID)
-                    }
+            MainReportView(
+                viewModel: viewModel,
+                captureCoordinator: captureCoordinator
+            )
+            .onAppear {
+                syncPreferencesToModels()
+                captureCoordinator.attach(to: viewModel)
+                appDelegate.onReopenMainWindow = { [openWindow] in
+                    openWindow(id: Self.mainWindowID)
                 }
-                .onChange(of: showWordCountWidget) { _, newValue in
-                    viewModel.showWordCountWidget = newValue
+            }
+            .onChange(of: showWordCountWidget) { _, newValue in
+                viewModel.showWordCountWidget = newValue
+            }
+            .onChange(of: showCharacterCountWidget) { _, newValue in
+                viewModel.showCharacterCountWidget = newValue
+            }
+            .onChange(of: storedCharModeRaw) { _, newValue in
+                if let mode = CharacterCountMode(rawValue: newValue) {
+                    viewModel.characterCountMode = mode
                 }
-                .onChange(of: showCharacterCountWidget) { _, newValue in
-                    viewModel.showCharacterCountWidget = newValue
-                }
-                .onChange(of: storedCharModeRaw) { _, newValue in
-                    if let mode = CharacterCountMode(rawValue: newValue) {
-                        viewModel.characterCountMode = mode
-                    }
-                }
+            }
+            .onChange(of: enableAccessibilityTracking) { _, newValue in
+                captureCoordinator.enableAccessibilityTracking = newValue
+            }
+            .onChange(of: enableOptInClipboardWatch) { _, newValue in
+                captureCoordinator.enableOptInClipboardWatch = newValue
+            }
         }
-        .defaultSize(width: 680, height: 620)
+        .defaultSize(width: 680, height: 640)
         .commands {
             CommandGroup(after: .windowList) {
                 Button("Show LemmaGauge Report") {
@@ -106,17 +119,22 @@ struct LemmaGaugeApp: App {
             SettingsView(
                 showWordCountWidget: $showWordCountWidget,
                 showCharacterCountWidget: $showCharacterCountWidget,
-                storedCharModeRaw: $storedCharModeRaw
+                storedCharModeRaw: $storedCharModeRaw,
+                enableAccessibilityTracking: $enableAccessibilityTracking,
+                enableOptInClipboardWatch: $enableOptInClipboardWatch,
+                captureCoordinator: captureCoordinator
             )
         }
     }
 
-    private func syncPreferencesToViewModel() {
+    private func syncPreferencesToModels() {
         viewModel.showWordCountWidget = showWordCountWidget
         viewModel.showCharacterCountWidget = showCharacterCountWidget
         if let mode = CharacterCountMode(rawValue: storedCharModeRaw) {
             viewModel.characterCountMode = mode
         }
+        captureCoordinator.enableAccessibilityTracking = enableAccessibilityTracking
+        captureCoordinator.enableOptInClipboardWatch = enableOptInClipboardWatch
     }
 
     private func openAndFocusMainWindow() {

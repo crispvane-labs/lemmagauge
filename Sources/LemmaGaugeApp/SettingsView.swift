@@ -6,6 +6,9 @@ struct SettingsView: View {
     @Binding var showWordCountWidget: Bool
     @Binding var showCharacterCountWidget: Bool
     @Binding var storedCharModeRaw: String
+    @Binding var enableAccessibilityTracking: Bool
+    @Binding var enableOptInClipboardWatch: Bool
+    let captureCoordinator: SelectionCaptureCoordinator
 
     var body: some View {
         Form {
@@ -23,9 +26,35 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.radioGroup)
             }
+
+            Section("Live Text Capture & Privacy Guards") {
+                #if !MAC_APP_STORE
+                Toggle("Live Highlight Tracking (Accessibility API)", isOn: $enableAccessibilityTracking)
+                HStack {
+                    Text("Accessibility Permission")
+                    Spacer()
+                    if captureCoordinator.isAccessibilityTrusted {
+                        Label("Granted", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else {
+                        Button("Grant Access…") {
+                            captureCoordinator.requestAccessibilityPermission()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+                #endif
+
+                Toggle("Opt-In Clipboard Watch (Sandbox-Safe Fallback)", isOn: $enableOptInClipboardWatch)
+
+                Text("Password managers (Passwords, Keychain Access, 1Password, Bitwarden, KeePassXC), Terminal, macOS Secure Input, and concealed clipboard items are automatically blocked.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 440, height: 240)
+        .frame(width: 480, height: 360)
         .padding(8)
     }
 }

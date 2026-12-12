@@ -5,6 +5,7 @@ import SwiftUI
 
 struct MainReportView: View {
     @Bindable var viewModel: LemmaGaugeViewModel
+    let captureCoordinator: SelectionCaptureCoordinator
     @State private var copiedConfirmation = false
 
     var body: some View {
@@ -13,6 +14,7 @@ struct MainReportView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    captureStatusBanner
                     fixedTopMetricsCard
                     liveInputCard
                     dynamicReportSections
@@ -20,7 +22,7 @@ struct MainReportView: View {
                 .padding(20)
             }
         }
-        .frame(minWidth: 520, minHeight: 460)
+        .frame(minWidth: 520, minHeight: 480)
     }
 
     private var headerBar: some View {
@@ -28,12 +30,31 @@ struct MainReportView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("LemmaGauge")
                     .font(.headline)
-                Text("Live Linguistic & Statistical Report")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text("Source: \(viewModel.activeCaptureChannel.rawValue)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let statusMessage = viewModel.captureStatusMessage {
+                        Text("· \(statusMessage)")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
             }
 
             Spacer()
+
+            Button {
+                viewModel.isLiveCapturePaused.toggle()
+            } label: {
+                Label(
+                    viewModel.isLiveCapturePaused ? "Resume Sync" : "Pause Sync",
+                    systemImage: viewModel.isLiveCapturePaused ? "play.fill" : "pause.fill"
+                )
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .accessibilityLabel(viewModel.isLiveCapturePaused ? "Resume live text capture" : "Pause live text capture")
 
             Button {
                 let pasteboard = NSPasteboard.general
@@ -56,6 +77,37 @@ struct MainReportView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private var captureStatusBanner: some View {
+        #if !MAC_APP_STORE
+        if captureCoordinator.enableAccessibilityTracking && !captureCoordinator.isAccessibilityTrusted {
+            HStack(spacing: 12) {
+                Image(systemName: "hand.raised.fill")
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Enable Live Highlight Tracking Across Apps")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Grant macOS Accessibility access so highlighting text in any app updates both menu bar widgets automatically, or use Opt-In Clipboard Watch in Settings.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Grant Access…") {
+                    captureCoordinator.requestAccessibilityPermission()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+            .padding(12)
+            .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.orange.opacity(0.35), lineWidth: 0.75)
+            )
+        }
+        #endif
     }
 
     /// Fixed Top Row 1 (Word Count) and Fixed Top Row 2 (Character Count).
@@ -109,7 +161,7 @@ struct MainReportView: View {
         .accessibilityIdentifier(accessibilityIdentifier)
     }
 
-    /// Live text input area (supports direct typing/pasting now and mirrors highlighted text in Feature 3).
+    /// Live text input area (mirrors highlighted text and supports direct typing/pasting).
     private var liveInputCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -152,7 +204,7 @@ struct MainReportView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("No Linguistic Features Detected Yet")
                     .font(.headline)
-                Text("Type or paste text above to view live counts and relevant alphabetically sorted linguistic categories.")
+                Text("Highlight text in another app, copy text (with Clipboard Watch enabled), or type above to view live counts and relevant alphabetically sorted linguistic categories.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
