@@ -49,6 +49,9 @@ build_channel() {
   cp "${bin_path}" "${macos_dir}/LemmaGauge"
   chmod +x "${macos_dir}/LemmaGauge"
   cp "${ROOT_DIR}/Sources/LemmaGaugeApp/PrivacyInfo.xcprivacy" "${resources_dir}/PrivacyInfo.xcprivacy"
+  if [[ -f "${ROOT_DIR}/Assets/AppIcon.icns" ]]; then
+    cp "${ROOT_DIR}/Assets/AppIcon.icns" "${resources_dir}/AppIcon.icns"
+  fi
 
   sed \
     -e "s|\$(EXECUTABLE_NAME)|LemmaGauge|g" \
