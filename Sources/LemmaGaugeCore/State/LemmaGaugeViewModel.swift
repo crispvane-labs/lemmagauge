@@ -8,6 +8,7 @@ public final class LemmaGaugeViewModel {
     public var sourceText: String {
         didSet {
             recomputeLocalReport()
+            scheduleDebouncedAIAnalysis()
         }
     }
 
@@ -23,9 +24,17 @@ public final class LemmaGaugeViewModel {
     public var activeCaptureChannel: CaptureChannel
     public var captureStatusMessage: String?
 
+    public private(set) var isAnalyzingWithAI: Bool = false
+    public private(set) var aiStatusMessage: String?
     public private(set) var report: AnalysisReport
 
     private let engine: LocalLinguisticEngine
+    private let geminiClient: GeminiFreeClient
+    private let debounceNanoseconds: UInt64
+    private var geminiSettings: GeminiSettingsController?
+    private var lastLocalReport: AnalysisReport
+    private var lastAIResult: GeminiAnalysisResult?
+    private var aiTask: Task<Void, Never>?
 
     public init(
         initialText: String = "",
@@ -33,9 +42,15 @@ public final class LemmaGaugeViewModel {
         showWordCountWidget: Bool = true,
         showCharacterCountWidget: Bool = true,
         isLiveCapturePaused: Bool = false,
-        engine: LocalLinguisticEngine = LocalLinguisticEngine()
+        engine: LocalLinguisticEngine = LocalLinguisticEngine(),
+        geminiClient: GeminiFreeClient = GeminiFreeClient(),
+        geminiSettings: GeminiSettingsController? = nil,
+        debounceMilliseconds: UInt64 = 700
     ) {
         self.engine = engine
+        self.geminiClient = geminiClient
+        self.geminiSettings = geminiSettings
+        self.debounceNanoseconds = debounceMilliseconds * 1_000_000
         self.sourceText = initialText
         self.characterCountMode = characterCountMode
         self.showWordCountWidget = showWordCountWidget
@@ -43,7 +58,16 @@ public final class LemmaGaugeViewModel {
         self.isLiveCapturePaused = isLiveCapturePaused
         self.activeCaptureChannel = .manual
         self.captureStatusMessage = nil
-        self.report = engine.analyze(initialText, characterCountMode: characterCountMode)
+
+        let initialReport = engine.analyze(initialText, characterCountMode: characterCountMode)
+        self.lastLocalReport = initialReport
+        self.report = initialReport
+    }
+
+    /// Connects the ViewModel to `GeminiSettingsController` for BYOK debounced analysis.
+    public func attachGeminiSettings(_ settings: GeminiSettingsController) {
+        self.geminiSettings = settings
+        scheduleDebouncedAIAnalysis()
     }
 
     /// Compact label rendered in Menu Bar Widget 1 (Word Count).
@@ -96,12 +120,84 @@ public final class LemmaGaugeViewModel {
     }
 
     public func clearText() {
+        aiTask?.cancel()
+        aiTask = nil
+        isAnalyzingWithAI = false
+        aiStatusMessage = nil
+        lastAIResult = nil
         sourceText = ""
         activeCaptureChannel = .manual
         captureStatusMessage = nil
     }
 
+    /// Manually triggers an immediate AI analysis refresh for the current text (if BYOK + consent active).
+    public func refreshAIAnalysisNow() {
+        scheduleDebouncedAIAnalysis(immediate: true)
+    }
+
     private func recomputeLocalReport() {
-        report = engine.analyze(sourceText, characterCountMode: characterCountMode)
+        let local = engine.analyze(sourceText, characterCountMode: characterCountMode)
+        lastLocalReport = local
+        if let lastAIResult, !sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            report = ReportMerger.merge(local: local, aiResult: lastAIResult)
+        } else {
+            report = local
+        }
+    }
+
+    private func scheduleDebouncedAIAnalysis(immediate: Bool = false) {
+        aiTask?.cancel()
+        aiTask = nil
+        lastAIResult = nil
+        aiStatusMessage = nil
+
+        let textSnapshot = sourceText
+        let trimmed = textSnapshot.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            isAnalyzingWithAI = false
+            return
+        }
+
+        guard
+            let geminiSettings,
+            geminiSettings.isAIAnalysisEnabled,
+            let apiKey = geminiSettings.loadAuthorizedAPIKey()
+        else {
+            isAnalyzingWithAI = false
+            return
+        }
+
+        let modelID = geminiSettings.resolvedModelID
+        let delay = immediate ? 0 : debounceNanoseconds
+
+        aiTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: delay)
+            }
+            guard !Task.isCancelled, self.sourceText == textSnapshot else { return }
+
+            self.isAnalyzingWithAI = true
+            do {
+                let aiResult = try await self.geminiClient.analyze(
+                    text: textSnapshot,
+                    apiKey: apiKey,
+                    modelID: modelID
+                )
+                guard !Task.isCancelled, self.sourceText == textSnapshot else { return }
+                self.lastAIResult = aiResult
+                self.aiStatusMessage = nil
+                self.report = ReportMerger.merge(local: self.lastLocalReport, aiResult: aiResult)
+            } catch let clientError as GeminiClientError {
+                guard !Task.isCancelled, self.sourceText == textSnapshot else { return }
+                self.aiStatusMessage = clientError.localizedDescription
+                self.report = self.lastLocalReport
+            } catch {
+                guard !Task.isCancelled, self.sourceText == textSnapshot else { return }
+                self.aiStatusMessage = "Offline or network unavailable. Showing on-device metrics."
+                self.report = self.lastLocalReport
+            }
+            self.isAnalyzingWithAI = false
+        }
     }
 }

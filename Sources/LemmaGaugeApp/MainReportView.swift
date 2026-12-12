@@ -35,10 +35,18 @@ struct MainReportView: View {
                     Text("Source: \(viewModel.activeCaptureChannel.rawValue)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text("· AI: \(geminiSettings.readinessSummary)")
-                        .font(.caption)
-                        .foregroundStyle(geminiSettings.isAIAnalysisEnabled ? .green : .secondary)
-                    if let statusMessage = viewModel.captureStatusMessage {
+                    if viewModel.isAnalyzingWithAI {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("Analyzing with Gemini…")
+                            .font(.caption)
+                            .foregroundStyle(.blue)
+                    } else {
+                        Text("· AI: \(geminiSettings.readinessSummary)")
+                            .font(.caption)
+                            .foregroundStyle(geminiSettings.isAIAnalysisEnabled ? .green : .secondary)
+                    }
+                    if let statusMessage = viewModel.captureStatusMessage ?? viewModel.aiStatusMessage {
                         Text("· \(statusMessage)")
                             .font(.caption)
                             .foregroundStyle(.orange)

@@ -51,6 +51,7 @@ struct LemmaGaugeApp: App {
             )
             .onAppear {
                 syncPreferencesToModels()
+                viewModel.attachGeminiSettings(geminiSettings)
                 captureCoordinator.attach(to: viewModel)
                 appDelegate.onReopenMainWindow = { [openWindow] in
                     openWindow(id: Self.mainWindowID)
