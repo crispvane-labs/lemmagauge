@@ -6,6 +6,7 @@ import SwiftUI
 struct MainReportView: View {
     @Bindable var viewModel: LemmaGaugeViewModel
     let captureCoordinator: SelectionCaptureCoordinator
+    let geminiSettings: GeminiSettingsController
     @State private var copiedConfirmation = false
 
     var body: some View {
@@ -34,6 +35,9 @@ struct MainReportView: View {
                     Text("Source: \(viewModel.activeCaptureChannel.rawValue)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Text("· AI: \(geminiSettings.readinessSummary)")
+                        .font(.caption)
+                        .foregroundStyle(geminiSettings.isAIAnalysisEnabled ? .green : .secondary)
                     if let statusMessage = viewModel.captureStatusMessage {
                         Text("· \(statusMessage)")
                             .font(.caption)

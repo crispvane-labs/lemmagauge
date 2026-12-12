@@ -8,7 +8,15 @@ struct SettingsView: View {
     @Binding var storedCharModeRaw: String
     @Binding var enableAccessibilityTracking: Bool
     @Binding var enableOptInClipboardWatch: Bool
+    @Binding var storedGeminiModelRaw: String
+    @Binding var storedCustomModelID: String
+    @Binding var storedAIConsentAccepted: Bool
+
     let captureCoordinator: SelectionCaptureCoordinator
+    let geminiSettings: GeminiSettingsController
+
+    @State private var apiKeyInput: String = ""
+    @State private var showConsentSheet: Bool = false
 
     var body: some View {
         Form {
@@ -52,10 +60,107 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section("Gemini Free AI Analysis (Bring Your Own Key)") {
+                HStack {
+                    Text("AI Status")
+                    Spacer()
+                    Text(geminiSettings.readinessSummary)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            (geminiSettings.isAIAnalysisEnabled ? Color.green : Color.secondary).opacity(0.16),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(geminiSettings.isAIAnalysisEnabled ? .green : .secondary)
+                }
+
+                if let preview = geminiSettings.maskedKeyPreview {
+                    HStack {
+                        Text("Stored Keychain Key")
+                        Spacer()
+                        Text(preview)
+                            .font(.system(.body, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                        Button("Delete", role: .destructive) {
+                            geminiSettings.deleteAPIKey()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    SecureField("Paste Gemini Free API key", text: $apiKeyInput)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Gemini Free API key")
+                    Button("Save to Keychain") {
+                        if geminiSettings.saveAPIKey(apiKeyInput) {
+                            apiKeyInput = ""
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                Picker("Free Gemini Model", selection: $storedGeminiModelRaw) {
+                    ForEach(GeminiFreeModel.allCases) { model in
+                        Text(model.displayName).tag(model.rawValue)
+                    }
+                }
+
+                if storedGeminiModelRaw == GeminiFreeModel.custom.rawValue {
+                    TextField("Custom model ID (e.g., gemini-3.5-flash-lite)", text: $storedCustomModelID)
+                        .textFieldStyle(.roundedBorder)
+                }
+
+                HStack {
+                    Text("Third-Party AI Data Consent")
+                    Spacer()
+                    if geminiSettings.consentState.hasAcceptedThirdPartyAIConsent {
+                        Label("Opted In", systemImage: "checkmark.shield.fill")
+                            .foregroundStyle(.green)
+                        Button("Revoke") {
+                            geminiSettings.revokeConsent()
+                            storedAIConsentAccepted = false
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    } else {
+                        Button("Review & Enable Consent…") {
+                            showConsentSheet = true
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                }
+
+                if let feedback = geminiSettings.statusFeedback {
+                    Text(feedback)
+                        .font(.caption)
+                        .foregroundStyle(geminiSettings.isErrorFeedback ? .red : .secondary)
+                }
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 360)
+        .frame(width: 540, height: 560)
         .padding(8)
+        .sheet(isPresented: $showConsentSheet) {
+            AIConsentSheet(
+                onAccept: {
+                    geminiSettings.grantConsent()
+                    storedAIConsentAccepted = true
+                    showConsentSheet = false
+                },
+                onDecline: {
+                    geminiSettings.revokeConsent()
+                    storedAIConsentAccepted = false
+                    showConsentSheet = false
+                }
+            )
+        }
     }
 }
 #endif

@@ -30,18 +30,24 @@ struct LemmaGaugeApp: App {
 
     @State private var viewModel = LemmaGaugeViewModel()
     @State private var captureCoordinator = SelectionCaptureCoordinator()
+    @State private var geminiSettings = GeminiSettingsController()
+
     @AppStorage("showWordCountWidget") private var showWordCountWidget = true
     @AppStorage("showCharacterCountWidget") private var showCharacterCountWidget = true
     @AppStorage("characterCountMode") private var storedCharModeRaw = CharacterCountMode.includingWhitespace.rawValue
     @AppStorage("enableAccessibilityTracking") private var enableAccessibilityTracking = true
     @AppStorage("enableOptInClipboardWatch") private var enableOptInClipboardWatch = false
+    @AppStorage("geminiSelectedModel") private var storedGeminiModelRaw = GeminiFreeModel.gemini35FlashLite.rawValue
+    @AppStorage("geminiCustomModelID") private var storedCustomModelID = ""
+    @AppStorage("geminiAIConsentAccepted") private var storedAIConsentAccepted = false
 
     var body: some Scene {
         // Single Main Report Window
         Window("LemmaGauge", id: Self.mainWindowID) {
             MainReportView(
                 viewModel: viewModel,
-                captureCoordinator: captureCoordinator
+                captureCoordinator: captureCoordinator,
+                geminiSettings: geminiSettings
             )
             .onAppear {
                 syncPreferencesToModels()
@@ -66,6 +72,14 @@ struct LemmaGaugeApp: App {
             }
             .onChange(of: enableOptInClipboardWatch) { _, newValue in
                 captureCoordinator.enableOptInClipboardWatch = newValue
+            }
+            .onChange(of: storedGeminiModelRaw) { _, newValue in
+                if let model = GeminiFreeModel(rawValue: newValue) {
+                    geminiSettings.selectedModel = model
+                }
+            }
+            .onChange(of: storedCustomModelID) { _, newValue in
+                geminiSettings.customModelID = newValue
             }
         }
         .defaultSize(width: 680, height: 640)
@@ -122,7 +136,11 @@ struct LemmaGaugeApp: App {
                 storedCharModeRaw: $storedCharModeRaw,
                 enableAccessibilityTracking: $enableAccessibilityTracking,
                 enableOptInClipboardWatch: $enableOptInClipboardWatch,
-                captureCoordinator: captureCoordinator
+                storedGeminiModelRaw: $storedGeminiModelRaw,
+                storedCustomModelID: $storedCustomModelID,
+                storedAIConsentAccepted: $storedAIConsentAccepted,
+                captureCoordinator: captureCoordinator,
+                geminiSettings: geminiSettings
             )
         }
     }
@@ -135,6 +153,14 @@ struct LemmaGaugeApp: App {
         }
         captureCoordinator.enableAccessibilityTracking = enableAccessibilityTracking
         captureCoordinator.enableOptInClipboardWatch = enableOptInClipboardWatch
+        if let model = GeminiFreeModel(rawValue: storedGeminiModelRaw) {
+            geminiSettings.selectedModel = model
+        }
+        geminiSettings.customModelID = storedCustomModelID
+        geminiSettings.consentState = AIConsentState(
+            hasAcceptedThirdPartyAIConsent: storedAIConsentAccepted,
+            consentTimestamp: storedAIConsentAccepted ? Date() : nil
+        )
     }
 
     private func openAndFocusMainWindow() {
