@@ -1,0 +1,219 @@
+#if os(macOS)
+import AppKit
+import LemmaGaugeCore
+import SwiftUI
+
+struct MainReportView: View {
+    @Bindable var viewModel: LemmaGaugeViewModel
+    @State private var copiedConfirmation = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            headerBar
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    fixedTopMetricsCard
+                    liveInputCard
+                    dynamicReportSections
+                }
+                .padding(20)
+            }
+        }
+        .frame(minWidth: 520, minHeight: 460)
+    }
+
+    private var headerBar: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("LemmaGauge")
+                    .font(.headline)
+                Text("Live Linguistic & Statistical Report")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Button {
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(viewModel.report.formattedNumberedReport(), forType: .string)
+                copiedConfirmation = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copiedConfirmation = false
+                }
+            } label: {
+                Label(
+                    copiedConfirmation ? "Copied" : "Copy Report",
+                    systemImage: copiedConfirmation ? "checkmark" : "doc.on.doc"
+                )
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .accessibilityLabel("Copy numbered statistical report")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+
+    /// Fixed Top Row 1 (Word Count) and Fixed Top Row 2 (Character Count).
+    private var fixedTopMetricsCard: some View {
+        VStack(spacing: 0) {
+            metricRow(
+                title: "Word Count",
+                value: "\(viewModel.report.wordCount)",
+                subtitle: "Fixed Row 1 · Live On-Device",
+                accessibilityIdentifier: "fixed-row-word-count"
+            )
+            Divider()
+            metricRow(
+                title: "Character Count",
+                value: "\(viewModel.report.displayedCharacterCount)",
+                subtitle: viewModel.characterCountMode == .includingWhitespace
+                    ? "Fixed Row 2 · Including Spaces"
+                    : "Fixed Row 2 · Excluding Spaces",
+                accessibilityIdentifier: "fixed-row-character-count"
+            )
+        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.separator, lineWidth: 0.75)
+        )
+    }
+
+    private func metricRow(
+        title: String,
+        value: String,
+        subtitle: String,
+        accessibilityIdentifier: String
+    ) -> some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(value)
+                .font(.system(size: 28, weight: .bold).monospacedDigit())
+                .contentTransition(.numericText())
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(accessibilityIdentifier)
+    }
+
+    /// Live text input area (supports direct typing/pasting now and mirrors highlighted text in Feature 3).
+    private var liveInputCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Analyzed Text")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                if !viewModel.sourceText.isEmpty {
+                    Button("Clear") {
+                        viewModel.clearText()
+                    }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .accessibilityLabel("Clear analyzed text")
+                }
+            }
+
+            TextEditor(text: $viewModel.sourceText)
+                .font(.body)
+                .frame(minHeight: 88, maxHeight: 150)
+                .padding(8)
+                .background(.background, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(.separator, lineWidth: 0.75)
+                )
+                .accessibilityLabel("Text to analyze")
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(.separator, lineWidth: 0.75)
+        )
+    }
+
+    /// Alphabetically sorted, relevance-filtered numbered lists.
+    @ViewBuilder
+    private var dynamicReportSections: some View {
+        if viewModel.report.sections.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("No Linguistic Features Detected Yet")
+                    .font(.headline)
+                Text("Type or paste text above to view live counts and relevant alphabetically sorted linguistic categories.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(.separator, lineWidth: 0.75)
+            )
+        } else {
+            ForEach(viewModel.report.sections) { section in
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(section.category.displayTitle)
+                            .font(.headline)
+                        Spacer()
+                        Text(section.source.badgeLabel)
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(.secondary.opacity(0.15), in: Capsule())
+                            .foregroundStyle(.secondary)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text("\(index + 1).")
+                                    .font(.body.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(minWidth: 24, alignment: .trailing)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(item.label)
+                                            .font(.body.weight(.medium))
+                                        Text(item.value)
+                                            .font(.body.monospacedDigit())
+                                            .foregroundStyle(.primary)
+                                    }
+                                    if let detail = item.detail, !detail.isEmpty {
+                                        Text(detail)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(.separator, lineWidth: 0.75)
+                )
+            }
+        }
+    }
+}
+#endif

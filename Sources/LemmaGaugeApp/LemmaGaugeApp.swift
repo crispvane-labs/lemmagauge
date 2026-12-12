@@ -1,0 +1,133 @@
+#if os(macOS)
+import AppKit
+import LemmaGaugeCore
+import SwiftUI
+
+/// Handles macOS Dock icon clicks to reopen the single main window when closed ("Invisible Window" rule).
+@MainActor
+final class LemmaGaugeAppDelegate: NSObject, NSApplicationDelegate {
+    var onReopenMainWindow: (() -> Void)?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.regular)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            onReopenMainWindow?()
+        }
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        return true
+    }
+}
+
+@main
+struct LemmaGaugeApp: App {
+    static let mainWindowID = "main-report"
+
+    @NSApplicationDelegateAdaptor(LemmaGaugeAppDelegate.self) private var appDelegate
+    @Environment(\.openWindow) private var openWindow
+
+    @State private var viewModel = LemmaGaugeViewModel()
+    @AppStorage("showWordCountWidget") private var showWordCountWidget = true
+    @AppStorage("showCharacterCountWidget") private var showCharacterCountWidget = true
+    @AppStorage("characterCountMode") private var storedCharModeRaw = CharacterCountMode.includingWhitespace.rawValue
+
+    var body: some Scene {
+        // Single Main Report Window
+        Window("LemmaGauge", id: Self.mainWindowID) {
+            MainReportView(viewModel: viewModel)
+                .onAppear {
+                    syncPreferencesToViewModel()
+                    appDelegate.onReopenMainWindow = { [openWindow] in
+                        openWindow(id: Self.mainWindowID)
+                    }
+                }
+                .onChange(of: showWordCountWidget) { _, newValue in
+                    viewModel.showWordCountWidget = newValue
+                }
+                .onChange(of: showCharacterCountWidget) { _, newValue in
+                    viewModel.showCharacterCountWidget = newValue
+                }
+                .onChange(of: storedCharModeRaw) { _, newValue in
+                    if let mode = CharacterCountMode(rawValue: newValue) {
+                        viewModel.characterCountMode = mode
+                    }
+                }
+        }
+        .defaultSize(width: 680, height: 620)
+        .commands {
+            CommandGroup(after: .windowList) {
+                Button("Show LemmaGauge Report") {
+                    openAndFocusMainWindow()
+                }
+                .keyboardShortcut("0", modifiers: .command)
+            }
+            CommandGroup(after: .pasteboard) {
+                Button("Copy Numbered Report") {
+                    copyReportToPasteboard()
+                }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+            }
+        }
+
+        // Menu Bar Widget 1: Dynamic Live Word Count
+        MenuBarExtra(isInserted: $showWordCountWidget) {
+            MenuBarWidgetPopover(
+                viewModel: viewModel,
+                showWordCountWidget: $showWordCountWidget,
+                showCharacterCountWidget: $showCharacterCountWidget,
+                onOpenMainWindow: openAndFocusMainWindow
+            )
+        } label: {
+            Text(viewModel.wordWidgetLabel)
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .accessibilityLabel(viewModel.wordWidgetAccessibilityLabel)
+        }
+        .menuBarExtraStyle(.window)
+
+        // Menu Bar Widget 2: Dynamic Live Character Count
+        MenuBarExtra(isInserted: $showCharacterCountWidget) {
+            MenuBarWidgetPopover(
+                viewModel: viewModel,
+                showWordCountWidget: $showWordCountWidget,
+                showCharacterCountWidget: $showCharacterCountWidget,
+                onOpenMainWindow: openAndFocusMainWindow
+            )
+        } label: {
+            Text(viewModel.characterWidgetLabel)
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .accessibilityLabel(viewModel.characterWidgetAccessibilityLabel)
+        }
+        .menuBarExtraStyle(.window)
+
+        // App Settings Scene (Cmd + ,)
+        Settings {
+            SettingsView(
+                showWordCountWidget: $showWordCountWidget,
+                showCharacterCountWidget: $showCharacterCountWidget,
+                storedCharModeRaw: $storedCharModeRaw
+            )
+        }
+    }
+
+    private func syncPreferencesToViewModel() {
+        viewModel.showWordCountWidget = showWordCountWidget
+        viewModel.showCharacterCountWidget = showCharacterCountWidget
+        if let mode = CharacterCountMode(rawValue: storedCharModeRaw) {
+            viewModel.characterCountMode = mode
+        }
+    }
+
+    private func openAndFocusMainWindow() {
+        openWindow(id: Self.mainWindowID)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    private func copyReportToPasteboard() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(viewModel.report.formattedNumberedReport(), forType: .string)
+    }
+}
+#endif

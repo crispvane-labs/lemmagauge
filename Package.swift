@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "LemmaGaugeCore",
+    name: "LemmaGauge",
     platforms: [
         .macOS(.v15),
         .iOS(.v18),
@@ -12,10 +12,21 @@ let package = Package(
             name: "LemmaGaugeCore",
             targets: ["LemmaGaugeCore"]
         ),
+        .executable(
+            name: "LemmaGaugeApp",
+            targets: ["LemmaGaugeApp"]
+        ),
     ],
     targets: [
         .target(
             name: "LemmaGaugeCore",
+            swiftSettings: [
+                .enableUpcomingFeature("ExistentialAny"),
+            ]
+        ),
+        .executableTarget(
+            name: "LemmaGaugeApp",
+            dependencies: ["LemmaGaugeCore"],
             swiftSettings: [
                 .enableUpcomingFeature("ExistentialAny"),
             ]
