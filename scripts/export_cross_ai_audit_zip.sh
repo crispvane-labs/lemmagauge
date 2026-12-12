@@ -17,12 +17,16 @@ cp -R \
   "${ROOT_DIR}/Tests" \
   "${ROOT_DIR}/Config" \
   "${ROOT_DIR}/Xcode" \
+  "${ROOT_DIR}/Assets" \
   "${ROOT_DIR}/docs" \
   "${ROOT_DIR}/scripts" \
+  "${ROOT_DIR}/.github" \
+  "${ROOT_DIR}/.githooks" \
   "${ROOT_DIR}/README.md" \
   "${ROOT_DIR}/PRIVACY.md" \
   "${ROOT_DIR}/SECURITY.md" \
   "${ROOT_DIR}/TRADEMARK_NOTICE.md" \
+  "${ROOT_DIR}/THIRD_PARTY_NOTICES.md" \
   "${ROOT_DIR}/LICENSE" \
   "${ROOT_DIR}/sbom.cdx.json" \
   "${STAGE_DIR}/"

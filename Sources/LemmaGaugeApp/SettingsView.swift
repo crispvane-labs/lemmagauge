@@ -143,9 +143,31 @@ struct SettingsView: View {
                         .foregroundStyle(geminiSettings.isErrorFeedback ? .red : .secondary)
                 }
             }
+
+            Section("About, Privacy & Support") {
+                HStack {
+                    Text("Privacy Policy")
+                    Spacer()
+                    Link(
+                        "View Privacy Policy",
+                        destination: URL(string: "https://www.curatedtech.au/p/lemmagauge-privacy-policy.html")!
+                    )
+                }
+                HStack {
+                    Text("Support & Security")
+                    Spacer()
+                    Link(
+                        "Report an Issue or Vulnerability",
+                        destination: URL(string: "https://github.com/crispvane-labs/lemmagauge/issues")!
+                    )
+                }
+                Text("LemmaGauge operates locally with zero developer telemetry or analytics. Deep AI linguistic analysis is strictly optional, advisory-only, and labeled on-screen.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 560)
+        .frame(width: 540, height: 640)
         .padding(8)
         .sheet(isPresented: $showConsentSheet) {
             AIConsentSheet(

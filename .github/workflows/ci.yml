@@ -1,0 +1,45 @@
+name: LemmaGauge CI & SLSA Provenance
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  test-and-verify:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Swift toolchain
+        run: swift --version
+
+      - name: Run LemmaGaugeCore Swift Testing suite
+        run: swift test
+
+      - name: Build Direct Release arm64 binary
+        run: swift build -c release --arch arm64
+
+      - name: Build Mac App Store Sandbox Release arm64 binary
+        run: swift build -c release --arch arm64 -Xswiftc -DMAC_APP_STORE
+
+      - name: Verify arm64 binary architecture
+        run: |
+          lipo -info .build/arm64-apple-macosx/release/LemmaGaugeApp
+
+      - name: Verify CycloneDX SBOM JSON validity
+        run: python3 -m json.tool sbom.cdx.json > /dev/null
+
+      - name: Generate SLSA Build Provenance Attestation (on main/tags)
+        if: github.event_name == 'push'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: .build/arm64-apple-macosx/release/LemmaGaugeApp

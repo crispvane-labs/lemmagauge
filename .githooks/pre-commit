@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+AUDIT_SCRIPT="${HOME}/.gemini/config/skills/app-extension-lifecycle/scripts/audit_project.py"
+
+if [[ -f "${AUDIT_SCRIPT}" ]]; then
+  echo "Running pre-commit zero-PII & compliance audit..."
+  python3 "${AUDIT_SCRIPT}" --path . --target github --strict
+else
+  echo "Notice: audit_project.py not found at ${AUDIT_SCRIPT}; skipping local hook audit."
+fi
