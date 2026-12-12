@@ -1,0 +1,28 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-13T05:55:00+11:00",
+    "component": {
+      "type": "application",
+      "name": "LemmaGauge",
+      "version": "0.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "description": "Local-first, zero-PII macOS writer's assistive menu bar and linguistic report app with zero third-party Swift package dependencies."
+    }
+  },
+  "components": [],
+  "dependencies": [
+    {
+      "ref": "LemmaGauge@0.1.0",
+      "dependsOn": []
+    }
+  ]
+}

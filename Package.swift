@@ -27,6 +27,9 @@ let package = Package(
         .executableTarget(
             name: "LemmaGaugeApp",
             dependencies: ["LemmaGaugeCore"],
+            resources: [
+                .copy("PrivacyInfo.xcprivacy"),
+            ],
             swiftSettings: [
                 .enableUpcomingFeature("ExistentialAny"),
             ]
