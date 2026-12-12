@@ -1,0 +1,56 @@
+name: LemmaGauge
+options:
+  bundleIdPrefix: com.crispvanelabs
+  deploymentTarget:
+    macOS: "15.0"
+  xcodeVersion: "26.0"
+
+packages:
+  LemmaGaugeCore:
+    path: ..
+
+targets:
+  LemmaGaugeDirect:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: ../Sources/LemmaGaugeApp
+    dependencies:
+      - package: LemmaGaugeCore
+        product: LemmaGaugeCore
+    info:
+      path: ../Config/Info.plist
+    entitlements:
+      path: ../Config/LemmaGaugeDirect.entitlements
+    settings:
+      base:
+        PRODUCT_NAME: LemmaGauge
+        PRODUCT_BUNDLE_IDENTIFIER: com.crispvanelabs.lemmagauge.direct
+        SWIFT_VERSION: "6.2"
+        ARCHS: arm64
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic
+
+  LemmaGaugeMAS:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: ../Sources/LemmaGaugeApp
+    dependencies:
+      - package: LemmaGaugeCore
+        product: LemmaGaugeCore
+    info:
+      path: ../Config/Info.plist
+    entitlements:
+      path: ../Config/LemmaGaugeMAS.entitlements
+    settings:
+      base:
+        PRODUCT_NAME: LemmaGauge
+        PRODUCT_BUNDLE_IDENTIFIER: com.crispvanelabs.lemmagauge
+        SWIFT_VERSION: "6.2"
+        ARCHS: arm64
+        ENABLE_APP_SANDBOX: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) MAC_APP_STORE"
+        CODE_SIGN_STYLE: Automatic
