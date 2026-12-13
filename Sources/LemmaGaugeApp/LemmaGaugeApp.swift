@@ -400,7 +400,7 @@ struct LemmaGaugeApp: App {
                         openHelpTopic("privacy-eu-cra")
                     }
                     Divider()
-                    Button("Open Hosted Privacy Policy…") {
+                    Button("Privacy Policy") {
                         if let url = URL(string: "https://www.curatedtech.au/p/lemmagauge-privacy-policy.html") {
                             openURL(url)
                         }
@@ -415,7 +415,7 @@ struct LemmaGaugeApp: App {
                         }
                     }
                     Button("Report a Security Vulnerability (Private)…") {
-                        if let url = URL(string: "https://github.com/crispvane-labs/lemmagauge/security/advisories/new") {
+                        if let url = URL(string: "https://github.com/crispvane-labs/lemmagauge/security") {
                             openURL(url)
                         }
                     }
