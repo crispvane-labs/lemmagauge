@@ -120,46 +120,151 @@ final class AppRuntime {
 final class LemmaGaugeAppDelegate: NSObject, NSApplicationDelegate {
     var onReopenMainWindow: (() -> Void)?
 
+    private var isEnforcingMenuBarLayout = false
+    private var needsMenuBarEnforcement = false
+    private var beforeWaitingObserver: CFRunLoopObserver?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.regular)
         // Wire capture, AI settings, and persisted preferences once at launch, independent of any window.
         AppRuntime.shared.start()
-        NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.enforceMenuBarLayout()
-            }
-        }
-        NotificationCenter.default.addObserver(
-            forName: NSMenu.didBeginTrackingNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.enforceMenuBarLayout()
-            }
-        }
-        scheduleTopLevelMenuBarSort()
+
+        let center = NotificationCenter.default
+        center.addObserver(
+            self,
+            selector: #selector(handleMenuBarNeedsImmediateSync(_:)),
+            name: NSApplication.didBecomeActiveNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleMenuBarNeedsImmediateSync(_:)),
+            name: NSMenu.didBeginTrackingNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleMenuDidMutate(_:)),
+            name: NSMenu.didAddItemNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleMenuDidMutate(_:)),
+            name: NSMenu.didRemoveItemNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleMenuDidMutate(_:)),
+            name: NSMenu.didChangeItemNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleWindowFocusChanged(_:)),
+            name: NSWindow.didBecomeKeyNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleWindowFocusChanged(_:)),
+            name: NSWindow.didBecomeMainNotification,
+            object: nil
+        )
+
+        installBeforeWaitingMenuBarObserver()
+        enforceMenuBarLayoutIfNeeded()
     }
 
-    /// Enforces menu bar layout:
-    /// 1. Removes the SwiftUI auto-injected `Settings…` item under the App Name menu (`LemmaGauge`)
-    ///    without deleting the Settings scene or `Settings -> Open Settings… (⌘,)`.
-    /// 2. Sorts all top-level menu bar items on the same row as `Help` strictly alphabetically,
-    ///    keeping the leftmost App Name menu (`LemmaGauge`) at index 0 and preserving macOS Help/Window menus.
-    func scheduleTopLevelMenuBarSort() {
-        Task { @MainActor in
-            for delayMs in [100, 300, 700] {
-                try? await Task.sleep(for: .milliseconds(delayMs))
-                enforceMenuBarLayout()
+    /// Installs a main-run-loop `.beforeWaiting` observer so any SwiftUI/AppKit `mainMenu` mutation
+    /// is corrected synchronously at the end of the exact same run-loop turn (before the next frame
+    /// is composited), eliminating any visible jump or delayed snap-back.
+    private func installBeforeWaitingMenuBarObserver() {
+        guard beforeWaitingObserver == nil else { return }
+        let observer = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault,
+            CFRunLoopActivity.beforeWaiting.rawValue,
+            true,
+            0
+        ) { [weak self] _, _ in
+            MainActor.assumeIsolated {
+                self?.enforceMenuBarLayoutIfNeeded()
             }
         }
+        if let observer {
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            beforeWaitingObserver = observer
+        }
+    }
+
+    @objc private func handleMenuBarNeedsImmediateSync(_ notification: Notification) {
+        enforceMenuBarLayoutIfNeeded()
+    }
+
+    @objc private func handleWindowFocusChanged(_ notification: Notification) {
+        requestImmediateMenuBarEnforcement()
+    }
+
+    @objc private func handleMenuDidMutate(_ notification: Notification) {
+        guard !isEnforcingMenuBarLayout else { return }
+        guard let mutatedMenu = notification.object as? NSMenu,
+              let mainMenu = NSApplication.shared.mainMenu else {
+            return
+        }
+        let appMenu = mainMenu.items.first?.submenu
+        guard mutatedMenu === mainMenu || mutatedMenu === appMenu else { return }
+        requestImmediateMenuBarEnforcement()
+    }
+
+    /// Marks the menu bar for synchronous enforcement at the end of the current run-loop turn.
+    func requestImmediateMenuBarEnforcement() {
+        needsMenuBarEnforcement = true
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
+    /// Enforces menu bar layout only when needed:
+    /// 1. Removes any SwiftUI auto-injected `Settings…` item under the App Name menu (`LemmaGauge`)
+    ///    without deleting the Settings scene or `Settings -> Open Settings (⌘,)`.
+    /// 2. Sorts all top-level menu bar items on the same row as `Help` strictly alphabetically,
+    ///    keeping the leftmost App Name menu (`LemmaGauge`) at index 0 and preserving macOS Help/Window menus.
+    func enforceMenuBarLayoutIfNeeded() {
+        guard !isEnforcingMenuBarLayout else { return }
+        guard needsMenuBarEnforcement || isMenuBarLayoutOutOfSync() else { return }
+        needsMenuBarEnforcement = false
+        enforceMenuBarLayout()
+    }
+
+    private func isMenuBarLayoutOutOfSync() -> Bool {
+        guard let mainMenu = NSApplication.shared.mainMenu else { return false }
+        if hasDuplicateSettingsUnderAppMenu(mainMenu: mainMenu) {
+            return true
+        }
+        let items = mainMenu.items
+        guard items.count > 2 else { return false }
+        for index in 1..<(items.count - 1) {
+            if items[index].title.localizedCaseInsensitiveCompare(items[index + 1].title) == .orderedDescending {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func hasDuplicateSettingsUnderAppMenu(mainMenu: NSMenu) -> Bool {
+        guard let appMenu = mainMenu.items.first?.submenu else { return false }
+        for item in appMenu.items {
+            let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if title == "settings…" || title == "settings..." || title == "preferences…" || title == "preferences..." {
+                return true
+            }
+        }
+        return false
     }
 
     func enforceMenuBarLayout() {
+        guard !isEnforcingMenuBarLayout else { return }
+        isEnforcingMenuBarLayout = true
+        defer { isEnforcingMenuBarLayout = false }
         removeDuplicateSettingsUnderAppMenu()
         sortTopLevelMenusAlphabetically()
     }
@@ -173,6 +278,7 @@ final class LemmaGaugeAppDelegate: NSObject, NSApplicationDelegate {
             }
             return nil
         }
+        guard !indicesToRemove.isEmpty else { return }
         for index in indicesToRemove.reversed() {
             appMenu.removeItem(at: index)
         }
@@ -193,28 +299,28 @@ final class LemmaGaugeAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let currentTitles = mainMenu.items.map(\.title)
-        let targetTitles = MenuBarTopLevelSorter.sortedTopLevelMenuTitles(currentTitles)
-        guard currentTitles != targetTitles else { return }
+        guard !MenuBarTopLevelSorter.isAlreadySorted(currentTitles) else { return }
 
         let savedHelpMenu = NSApplication.shared.helpMenu
         let savedWindowsMenu = NSApplication.shared.windowsMenu
 
-        let peerItems = Array(mainMenu.items.dropFirst())
-        let sortedPeerItems = peerItems.sorted {
+        let sortedPeerItems = Array(mainMenu.items.dropFirst()).sorted {
             $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
         }
 
-        for item in peerItems {
-            mainMenu.removeItem(item)
-        }
-        for item in sortedPeerItems {
-            mainMenu.addItem(item)
+        // Perform minimal in-place moves rather than tearing down every top-level Carbon MenuRef.
+        for (offset, item) in sortedPeerItems.enumerated() {
+            let targetIndex = offset + 1
+            if mainMenu.index(of: item) != targetIndex {
+                mainMenu.removeItem(item)
+                mainMenu.insertItem(item, at: targetIndex)
+            }
         }
 
-        if let savedHelpMenu {
+        if let savedHelpMenu, NSApplication.shared.helpMenu !== savedHelpMenu {
             NSApplication.shared.helpMenu = savedHelpMenu
         }
-        if let savedWindowsMenu {
+        if let savedWindowsMenu, NSApplication.shared.windowsMenu !== savedWindowsMenu {
             NSApplication.shared.windowsMenu = savedWindowsMenu
         }
     }
@@ -290,7 +396,7 @@ struct LemmaGaugeApp: App {
                 appDelegate.onReopenMainWindow = { [openWindow] in
                     openWindow(id: Self.mainWindowID)
                 }
-                appDelegate.scheduleTopLevelMenuBarSort()
+                appDelegate.requestImmediateMenuBarEnforcement()
             }
             .preferredColorScheme(preferredColorScheme)
         }
@@ -314,7 +420,7 @@ struct LemmaGaugeApp: App {
             // Top-level "Settings" menu on the same row as "Help" (sorted alphabetically with peer menus)
             CommandMenu("Settings") {
                 SettingsLink {
-                    Text("Open Settings…")
+                    Text("Open Settings")
                 }
                 .keyboardShortcut(",", modifiers: .command)
             }
@@ -334,10 +440,10 @@ struct LemmaGaugeApp: App {
 
             // App Menu Bar: Help Section
             // macOS renders its native Help Search box at the very top automatically;
-            // Search Help… is fixed as the top custom item, followed by the 7 Help items sorted alphabetically.
+            // Search Help is fixed as the top custom item, followed by the 7 Help items sorted alphabetically.
             // ("About LemmaGauge" lives in the App Name menu while remaining searchable in HelpCatalog.)
             CommandGroup(replacing: .help) {
-                Button("Search Help…") {
+                Button("Search Help") {
                     openHelpSearch()
                 }
                 .keyboardShortcut("?", modifiers: [.command, .shift])
@@ -409,12 +515,12 @@ struct LemmaGaugeApp: App {
 
                 // 6. Report a Concern
                 Menu(HelpMenuItem.reportAConcern.title) {
-                    Button("Report a Bug or UX Issue…") {
+                    Button("Report a Bug or UX Issue") {
                         if let url = URL(string: "https://github.com/crispvane-labs/lemmagauge/issues") {
                             openURL(url)
                         }
                     }
-                    Button("Report a Security Vulnerability (Private)…") {
+                    Button("Report a Security Vulnerability") {
                         if let url = URL(string: "https://github.com/crispvane-labs/lemmagauge/security") {
                             openURL(url)
                         }

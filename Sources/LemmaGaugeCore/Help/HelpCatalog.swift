@@ -437,6 +437,18 @@ public enum MenuBarTopLevelSorter {
         }
         return [appMenu] + sortedPeerMenus
     }
+
+    /// Zero-allocation fast-path check indicating whether all peer top-level menus after index 0
+    /// are already strictly ordered in localized case-insensitive ascending order.
+    public static func isAlreadySorted(_ titles: [String]) -> Bool {
+        guard titles.count > 2 else { return true }
+        for index in 1..<(titles.count - 1) {
+            if titles[index].localizedCaseInsensitiveCompare(titles[index + 1]) == .orderedDescending {
+                return false
+            }
+        }
+        return true
+    }
 }
 
 /// Builds a strictly zero-PII diagnostic summary for `Help -> Report a Concern -> Copy Diagnostic Summary`.

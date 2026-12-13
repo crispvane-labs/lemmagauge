@@ -110,8 +110,19 @@ struct HelpCatalogAndSearchTests {
     @Test("Top-level menu bar items on the same row as Help sort strictly alphabetically after App Name menu")
     func topLevelMenuBarAlphabeticalOrder() {
         let input = ["LemmaGauge", "File", "Edit", "View", "Settings", "Window", "Help"]
+        #expect(!MenuBarTopLevelSorter.isAlreadySorted(input))
         let sorted = MenuBarTopLevelSorter.sortedTopLevelMenuTitles(input)
         #expect(sorted == ["LemmaGauge", "Edit", "File", "Help", "Settings", "View", "Window"])
+        #expect(MenuBarTopLevelSorter.isAlreadySorted(sorted))
+        // Repeated sort is idempotent
+        #expect(MenuBarTopLevelSorter.sortedTopLevelMenuTitles(sorted) == sorted)
+        // Out-of-order single-window menu bar (without File menu) is detected immediately
+        let swiftUIDefault = ["LemmaGauge", "Edit", "View", "Settings", "Window", "Help"]
+        #expect(!MenuBarTopLevelSorter.isAlreadySorted(swiftUIDefault))
+        #expect(
+            MenuBarTopLevelSorter.sortedTopLevelMenuTitles(swiftUIDefault)
+                == ["LemmaGauge", "Edit", "Help", "Settings", "View", "Window"]
+        )
     }
 
     @Test("ZeroPIIDiagnosticBuilder outputs safe metadata without user text or secrets")
