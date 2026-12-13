@@ -1,11 +1,42 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# 1. Self-contained guard (always runs, no external tooling): refuse to commit likely secrets,
+#    local user-home paths, or compiled artifacts. The patterns are assembled from fragments so
+#    this file never matches itself.
+home_mac="/Us""ers/"
+home_linux="/ho""me/"
+key_prefix="AI""za"
+pem_marker="PRIVATE"" KEY-----"
+staged_diff="$(git diff --cached --no-color -U0 -- . | grep -E '^\+' | grep -vE '^\+\+\+' || true)"
+
+fail=0
+if grep -qE "${key_prefix}[0-9A-Za-z_-]{35}" <<<"${staged_diff}"; then
+  echo "pre-commit: staged changes contain what looks like a Google API key." >&2
+  fail=1
+fi
+if grep -qF -- "${pem_marker}" <<<"${staged_diff}"; then
+  echo "pre-commit: staged changes contain a private key block." >&2
+  fail=1
+fi
+if grep -qE "(${home_mac}|${home_linux})[A-Za-z0-9._-]+/" <<<"${staged_diff}"; then
+  echo "pre-commit: staged changes contain a local user-home path." >&2
+  fail=1
+fi
+if git diff --cached --name-only | grep -qE '\.(app|dmg|pkg|ipa|dylib|so)(/|$)'; then
+  echo "pre-commit: staged changes include a compiled artifact." >&2
+  fail=1
+fi
+if [[ "${fail}" -ne 0 ]]; then
+  exit 1
+fi
+
+# 2. Optional extended audit, when the external script is installed on this machine.
 AUDIT_SCRIPT="${HOME}/.gemini/config/skills/app-extension-lifecycle/scripts/audit_project.py"
 
 if [[ -f "${AUDIT_SCRIPT}" ]]; then
   echo "Running pre-commit zero-PII & compliance audit..."
   python3 "${AUDIT_SCRIPT}" --path . --target github --strict
 else
-  echo "Notice: audit_project.py not found at ${AUDIT_SCRIPT}; skipping local hook audit."
+  echo "Notice: audit_project.py not found at ${AUDIT_SCRIPT}; built-in checks passed, extended audit skipped."
 fi

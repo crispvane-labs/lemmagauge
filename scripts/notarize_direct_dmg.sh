@@ -11,7 +11,8 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist"
 APP_BUNDLE="${DIST_DIR}/LemmaGaugeDirect.app"
 DMG_PATH="${DIST_DIR}/LemmaGauge-macOS-arm64.dmg"
-DMG_STAGE="/tmp/lemmagauge-dmg-stage"
+DMG_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/lemmagauge-dmg-stage.XXXXXXXX")"
+trap 'rm -rf "${DMG_STAGE}"' EXIT
 
 if [[ -z "${CODESIGN_IDENTITY:-}" || "${CODESIGN_IDENTITY}" == "-" ]]; then
   echo "ERROR: Set CODESIGN_IDENTITY to your Developer ID Application (G2) certificate identity." >&2
@@ -28,10 +29,18 @@ CODESIGN_IDENTITY="${CODESIGN_IDENTITY}" bash "${ROOT_DIR}/scripts/build_release
 
 echo "==> Verifying Developer ID G2 signature & Hardened Runtime..."
 codesign --verify --deep --strict --verbose=2 "${APP_BUNDLE}"
+# Fail closed if the bundle is not actually signed with the hardened runtime or carries a debug entitlement.
+if ! codesign -dv "${APP_BUNDLE}" 2>&1 | grep -q "flags=.*runtime"; then
+  echo "ERROR: ${APP_BUNDLE} is not signed with the Hardened Runtime." >&2
+  exit 1
+fi
+if codesign -d --entitlements - "${APP_BUNDLE}" 2>/dev/null | grep -q "get-task-allow"; then
+  echo "ERROR: ${APP_BUNDLE} carries the get-task-allow debug entitlement." >&2
+  exit 1
+fi
 
 echo "==> Creating compressed UDZO DMG..."
-rm -rf "${DMG_STAGE}" "${DMG_PATH}"
-mkdir -p "${DMG_STAGE}"
+rm -f "${DMG_PATH}"
 cp -R "${APP_BUNDLE}" "${DMG_STAGE}/LemmaGauge.app"
 ln -s /Applications "${DMG_STAGE}/Applications"
 

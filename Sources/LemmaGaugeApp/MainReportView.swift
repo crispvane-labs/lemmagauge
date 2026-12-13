@@ -24,6 +24,7 @@ struct MainReportView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     captureStatusBanner
+                    truncationBanner
                     fixedTopMetricsCard
                     reportSearchFilterBar
                     dynamicReportSections
@@ -35,6 +36,21 @@ struct MainReportView: View {
         .foregroundStyle(palette.ink)
         .tint(palette.ink)
         .frame(minWidth: 520, minHeight: 480)
+        // Status changes are visual only unless announced (WCAG 4.1.3 Status Messages).
+        .onChange(of: viewModel.captureStatusMessage ?? viewModel.aiStatusMessage) { _, newMessage in
+            announce(newMessage)
+        }
+        .onChange(of: viewModel.truncationNotice) { _, newNotice in
+            announce(newNotice)
+        }
+        .onChange(of: copiedConfirmation) { _, isCopied in
+            if isCopied { announce("Report copied to clipboard") }
+        }
+    }
+
+    private func announce(_ message: String?) {
+        guard let message, !message.isEmpty else { return }
+        AccessibilityNotification.Announcement(message).post()
     }
 
     private var headerBar: some View {
@@ -83,6 +99,7 @@ struct MainReportView: View {
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
                 pasteboard.setString(viewModel.report.formattedNumberedReport(), forType: .string)
+                pasteboard.setData(Data(), forType: SelectionCaptureCoordinator.ownCopyPasteboardType)
                 copiedConfirmation = true
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(1.5))
@@ -126,6 +143,29 @@ struct MainReportView: View {
             .padding(12)
             .monochromeCard(cornerRadius: 10, emphasized: true)
         }
+        #endif
+    }
+
+    /// Shown whenever a displayed figure or AI section covers only part of an oversized selection.
+    @ViewBuilder
+    private var truncationBanner: some View {
+        if let notice = viewModel.truncationNotice {
+            Label(notice, systemImage: "scissors")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .monochromeCard(cornerRadius: 10, emphasized: true)
+        }
+    }
+
+    /// Guidance that only names capture methods this distribution channel actually offers.
+    private var emptyStateGuidance: String {
+        #if MAC_APP_STORE
+        return "Select text in any app and choose Services → Analyze with LemmaGauge, or turn on Clipboard Watch in Settings and copy text, to view live counts and relevant alphabetically sorted linguistic categories."
+        #else
+        return "Highlight text in any app, use Services → Analyze with LemmaGauge, or copy text (with Clipboard Watch enabled) to view live counts and relevant alphabetically sorted linguistic categories."
         #endif
     }
 
@@ -215,7 +255,7 @@ struct MainReportView: View {
                 Text("No Linguistic Features Detected Yet")
                     .font(.headline)
                     .foregroundStyle(palette.ink)
-                Text("Highlight text in any app, use Services → Analyze with LemmaGauge, or copy text (with Clipboard Watch enabled) to view live counts and relevant alphabetically sorted linguistic categories.")
+                Text(emptyStateGuidance)
                     .font(.subheadline)
                     .foregroundStyle(palette.secondaryInk)
             }

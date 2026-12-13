@@ -24,6 +24,29 @@ public enum GeminiFreeModel: String, Codable, Sendable, CaseIterable, Identifiab
     }
 }
 
+/// Strict allow-list for Gemini model identifiers. The identifier is interpolated into the request URL path,
+/// so anything that could add a path segment, query, or fragment is rejected outright.
+public enum GeminiModelIDValidator {
+    public static let maxLength = 64
+
+    public static func isValid(_ modelID: String) -> Bool {
+        let scalars = modelID.unicodeScalars
+        guard !scalars.isEmpty, scalars.count <= maxLength else { return false }
+        guard let first = scalars.first, isASCIIAlphanumeric(first) else { return false }
+        guard !modelID.contains("..") else { return false }
+        return scalars.allSatisfy { isASCIIAlphanumeric($0) || $0 == "-" || $0 == "." || $0 == "_" }
+    }
+
+    private static func isASCIIAlphanumeric(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 /// Explicit third-party AI data-sharing consent record (Apple App Review Guideline 5.1.2(i)).
 public struct AIConsentState: Codable, Sendable, Equatable {
     public static let currentDisclosureVersion = "2026-12-13-v1"
@@ -41,6 +64,32 @@ public struct AIConsentState: Codable, Sendable, Equatable {
         self.consentTimestamp = consentTimestamp
         self.consentVersion = consentVersion
     }
+
+    /// Consent only counts for the disclosure text the user actually saw. When `currentDisclosureVersion`
+    /// changes, previously stored consent stops authorizing uploads until the user opts in again.
+    public var isValidForCurrentDisclosure: Bool {
+        hasAcceptedThirdPartyAIConsent && consentVersion == Self.currentDisclosureVersion
+    }
+
+    /// Rebuilds the consent record from persisted preferences without inventing a new timestamp and without
+    /// silently upgrading consent that was given for an older disclosure version.
+    public static func restored(
+        accepted: Bool,
+        version: String?,
+        timestamp: Date?
+    ) -> AIConsentState {
+        guard accepted, let version, version == currentDisclosureVersion else {
+            return AIConsentState(hasAcceptedThirdPartyAIConsent: false, consentTimestamp: nil)
+        }
+        return AIConsentState(
+            hasAcceptedThirdPartyAIConsent: true,
+            consentTimestamp: timestamp,
+            consentVersion: version
+        )
+    }
+
+    /// Official third-party terms linked from the consent sheet.
+    public static let thirdPartyTermsURLString = "https://ai.google.dev/gemini-api/terms"
 
     public static let disclosureBullets: [String] = [
         "Highlighted text is sent directly from your Mac to Google's Gemini API using your own API key. LemmaGauge Contributors never see, receive, or store your text or API key.",
@@ -80,14 +129,22 @@ public final class GeminiSettingsController {
     /// Deep AI analysis is ONLY permitted when BOTH a valid Keychain key exists
     /// AND the user has affirmatively granted Guideline 5.1.2(i) consent.
     public var isAIAnalysisEnabled: Bool {
-        hasStoredAPIKey && consentState.hasAcceptedThirdPartyAIConsent
+        hasStoredAPIKey && consentState.isValidForCurrentDisclosure
+    }
+
+    /// `true` when the custom model field holds something that is not a syntactically valid model ID.
+    public var isCustomModelIDInvalid: Bool {
+        guard selectedModel == .custom else { return false }
+        let trimmed = customModelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && !GeminiModelIDValidator.isValid(trimmed)
     }
 
     public var resolvedModelID: String {
         switch selectedModel {
         case .custom:
             let trimmed = customModelID.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? GeminiFreeModel.gemini35FlashLite.rawValue : trimmed
+            // Blank or syntactically invalid custom IDs fall back to the default model instead of reaching the URL.
+            return GeminiModelIDValidator.isValid(trimmed) ? trimmed : GeminiFreeModel.gemini35FlashLite.rawValue
         default:
             return selectedModel.rawValue
         }
@@ -96,7 +153,7 @@ public final class GeminiSettingsController {
     public var readinessSummary: String {
         if isAIAnalysisEnabled {
             return "Ready (\(resolvedModelID))"
-        } else if hasStoredAPIKey && !consentState.hasAcceptedThirdPartyAIConsent {
+        } else if hasStoredAPIKey && !consentState.isValidForCurrentDisclosure {
             return "Consent Required"
         } else {
             return "Offline Only"

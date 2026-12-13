@@ -142,6 +142,9 @@ struct HelpViewerWindow: View {
         .foregroundStyle(palette.ink)
         .tint(palette.ink)
         .frame(minWidth: 660, minHeight: 460)
+        .onAppear {
+            isSearchFieldFocused = true
+        }
         .onChange(of: helpState.focusSearchFieldTrigger) { _, _ in
             isSearchFieldFocused = true
         }

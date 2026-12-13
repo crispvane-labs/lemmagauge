@@ -7,17 +7,21 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege by default: only the provenance job below is granted OIDC + attestation rights,
+# and it never runs for pull requests.
 permissions:
   contents: read
-  id-token: write
-  attestations: write
 
 jobs:
   test-and-verify:
     runs-on: macos-15
     steps:
+      # SUPPLY CHAIN: before publishing, replace every `uses: owner/action@vN` tag in this file with the
+      # full 40-character commit SHA of the reviewed release (tags are mutable; SHAs are not).
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Verify Swift toolchain
         run: swift --version
@@ -25,21 +29,66 @@ jobs:
       - name: Run LemmaGaugeCore Swift Testing suite
         run: swift test
 
+      # Separate scratch paths: the Mac App Store build must never overwrite the Direct binary.
+      # Binary locations are resolved with --show-bin-path so the job does not depend on a
+      # particular SwiftPM build-directory layout.
       - name: Build Direct Release arm64 binary
-        run: swift build -c release --arch arm64
+        run: |
+          swift build -c release --arch arm64 --scratch-path build-direct
+          mkdir -p dist/direct
+          cp "$(swift build -c release --arch arm64 --scratch-path build-direct --show-bin-path)/LemmaGaugeApp" dist/direct/LemmaGaugeApp
 
       - name: Build Mac App Store Sandbox Release arm64 binary
-        run: swift build -c release --arch arm64 -Xswiftc -DMAC_APP_STORE
+        run: |
+          swift build -c release --arch arm64 --scratch-path build-mas -Xswiftc -DMAC_APP_STORE
+          mkdir -p dist/mas
+          cp "$(swift build -c release --arch arm64 --scratch-path build-mas -Xswiftc -DMAC_APP_STORE --show-bin-path)/LemmaGaugeApp" dist/mas/LemmaGaugeApp
+
+      - name: Verify the Mac App Store binary links no Accessibility capture symbols (Guideline 2.4.5)
+        run: |
+          if nm -u dist/mas/LemmaGaugeApp | grep -E "_AXIsProcessTrusted|_AXUIElement"; then
+            echo "ERROR: Mac App Store binary references Accessibility capture APIs." >&2
+            exit 1
+          fi
+          # Sanity check of the check itself: the Direct binary is expected to reference them.
+          nm -u dist/direct/LemmaGaugeApp | grep -q "_AXUIElement"
 
       - name: Verify arm64 binary architecture
         run: |
-          lipo -info .build/arm64-apple-macosx/release/LemmaGaugeApp
+          lipo -info dist/direct/LemmaGaugeApp
+          lipo -info dist/mas/LemmaGaugeApp
 
       - name: Verify CycloneDX SBOM JSON validity
         run: python3 -m json.tool sbom.cdx.json > /dev/null
 
-      - name: Generate SLSA Build Provenance Attestation (on main/tags)
+      - name: Upload release binaries for provenance
         if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lemmagauge-release-binaries
+          if-no-files-found: error
+          path: |
+            dist/direct/LemmaGaugeApp
+            dist/mas/LemmaGaugeApp
+
+  provenance:
+    if: github.event_name == 'push'
+    needs: test-and-verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: lemmagauge-release-binaries
+          path: binaries
+
+      - name: Generate SLSA Build Provenance Attestation (Direct + Mac App Store binaries)
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: .build/arm64-apple-macosx/release/LemmaGaugeApp
+          subject-path: |
+            binaries/direct/LemmaGaugeApp
+            binaries/mas/LemmaGaugeApp

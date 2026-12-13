@@ -246,7 +246,7 @@ public enum HelpCatalog {
             body: """
             • Direct Channel: Grant Accessibility permission in Settings (⌘,) so highlighting text in Notes, Pages, Safari, or editors updates both menu bar widgets automatically.
             • Mac App Store Sandbox Channel: Uses macOS Services (Analyze with LemmaGauge) and Opt-In Clipboard Watch with App Sandbox strictly enabled.
-            • Use Pause Sync in the main window header anytime to freeze live updates while keeping current metrics visible.
+            • Use Pause Sync in the main window header anytime to freeze live highlight and clipboard updates while keeping current metrics visible. Text copied or highlighted while paused is not picked up when you resume. The Services command still works while paused because you invoke it explicitly.
             """,
             keywords: ["accessibility", "highlight", "clipboard", "services", "sandbox", "pause"]
         ),

@@ -7,7 +7,9 @@
 LemmaGauge is designed to operate locally on your device without collecting, storing, selling, or transmitting Personal Identifying Information (PII), usage analytics, advertising identifiers, or developer-operated telemetry. LemmaGauge requires no user account and operates no developer-hosted backend servers.
 
 ## 2. Data Stored Locally on Your Device
-User preferences (such as menu bar widget display settings and optional user-supplied API configuration) remain strictly on your device. If you enter your own Gemini API key in App Settings, it is stored exclusively in the macOS Keychain on your device and can be deleted at any time from App Settings or by uninstalling LemmaGauge.
+User preferences (such as menu bar widget display settings and optional user-supplied API configuration) remain strictly on your device. If you enter your own Gemini API key in App Settings, it is stored exclusively in the macOS Keychain on your device and can be deleted at any time from App Settings. Moving LemmaGauge to the Trash does not remove Keychain items, so delete the key in App Settings (or in the Keychain Access app) before uninstalling. A local record of your AI consent choice (accepted or not, the disclosure version, and the time) is kept in the app's preferences on your device only.
+
+LemmaGauge reads text only through the capture methods you enable: live highlight tracking via the macOS Accessibility permission (direct-download edition only), the "Analyze with LemmaGauge" Services command, and the optional Clipboard Watch setting (off by default). Captured text is held in memory for analysis and is not written to disk.
 
 ## 3. Optional User-Configured Third-Party AI Processing (Apple Guideline 5.1.2(i) & EU AI Act Art. 50)
 - **Explicit Opt-In Required:** Core live word and character counts operate 100% offline on your device. Deep linguistic and rhetorical analysis in the main window occurs only after you explicitly configure your own Gemini API key and grant affirmative opt-in consent to transmit highlighted text directly from your device to Google's Gemini API under Google's applicable API terms.

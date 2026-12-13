@@ -6,12 +6,46 @@ public protocol GeminiTransport: Sendable {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
+/// Refuses every HTTP redirect so the `x-goog-api-key` header and the highlighted text can never be
+/// replayed to a host other than the one the request was built for (URLSession forwards custom headers
+/// across redirects by default).
+final class GeminiNoRedirectDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? {
+        nil
+    }
+}
+
 /// Production URLSession transport.
+///
+/// Uses a dedicated ephemeral session (no cookies, no URL cache, no credential storage, TLS 1.2+)
+/// instead of `URLSession.shared`, and never follows redirects.
 public struct URLSessionGeminiTransport: GeminiTransport, Sendable {
-    public init() {}
+    private let session: URLSession
+
+    public init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        configuration.timeoutIntervalForResource = 30
+        configuration.tlsMinimumSupportedProtocolVersion = .TLSv12
+        self.session = URLSession(
+            configuration: configuration,
+            delegate: GeminiNoRedirectDelegate(),
+            delegateQueue: nil
+        )
+    }
 
     public func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw GeminiClientError.offlineOrNetworkError("Invalid server response.")
         }
@@ -25,6 +59,7 @@ public enum GeminiClientError: Error, LocalizedError, Sendable, Equatable {
     case rateLimited(retryAfterSeconds: Int?)
     case offlineOrNetworkError(String)
     case malformedResponse
+    case invalidModelID
 
     public var errorDescription: String? {
         switch self {
@@ -39,6 +74,8 @@ public enum GeminiClientError: Error, LocalizedError, Sendable, Equatable {
             return "Offline or network unavailable. Showing on-device metrics."
         case .malformedResponse:
             return "Gemini returned an unreadable response. Showing on-device metrics."
+        case .invalidModelID:
+            return "Custom Gemini model ID is not valid. Check it in Settings (⌘,). Showing on-device metrics."
         }
     }
 }
@@ -48,16 +85,35 @@ public enum GeminiClientError: Error, LocalizedError, Sendable, Equatable {
 /// - Prompt-injection XML fencing (`<highlighted_text>...</highlighted_text>`)
 /// - Strict JSON response parsing mapped to `ReportCategory`
 /// - SHA-256 hash deduplication & 20-entry LRU cache
+/// - Local back-off after `429` (honours `Retry-After`) and after a rejected key, so highlighted text
+///   is not re-sent on every selection change while Google is refusing the requests anyway
 public actor GeminiFreeClient {
     public static let maxInputCharactersForAI = 12_000
     public static let maxCacheEntries = 20
+    /// Upper bound for an accepted Gemini HTTP response body.
+    public static let maxResponseBytes = 1_048_576
+    /// Cool-down applied after a `429` that carries no usable `Retry-After` header.
+    public static let defaultRateLimitCooldownSeconds = 30
+    /// A hostile or broken `Retry-After` can never silence AI analysis for longer than this.
+    public static let maxRateLimitCooldownSeconds = 600
+    public static let maxItemsPerSection = 25
+    public static let maxLabelCharacters = 80
+    public static let maxValueCharacters = 200
+    public static let maxDetailCharacters = 400
 
     private let transport: any GeminiTransport
+    private let now: @Sendable () -> Date
     private var cache: [String: GeminiAnalysisResult] = [:]
     private var cacheOrder: [String] = []
+    private var rateLimitedUntil: Date?
+    private var rejectedKeyDigest: String?
 
-    public init(transport: any GeminiTransport = URLSessionGeminiTransport()) {
+    public init(
+        transport: any GeminiTransport = URLSessionGeminiTransport(),
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.transport = transport
+        self.now = now
     }
 
     public func analyze(
@@ -71,10 +127,27 @@ public actor GeminiFreeClient {
 
         let cacheKey = Self.makeCacheKey(modelID: modelID, text: boundedText)
         if let cached = cache[cacheKey] {
+            touchCacheEntry(cacheKey)
             return cached
         }
 
+        // Build (and validate) the request before any back-off bookkeeping so a bad model ID never hits the network.
         let request = try Self.buildRequest(text: boundedText, apiKey: apiKey, modelID: modelID)
+
+        // A key Google already rejected is not retried (and no text is sent) until the user stores a different key.
+        let keyDigest = Self.digest(apiKey)
+        if rejectedKeyDigest == keyDigest {
+            throw GeminiClientError.invalidAPIKey
+        }
+
+        // Honour the 429 cool-down locally instead of re-sending highlighted text on every selection change.
+        if let until = rateLimitedUntil {
+            let remaining = until.timeIntervalSince(now())
+            if remaining > 0 {
+                throw GeminiClientError.rateLimited(retryAfterSeconds: Int(remaining.rounded(.up)))
+            }
+            rateLimitedUntil = nil
+        }
 
         let data: Data
         let response: HTTPURLResponse
@@ -90,14 +163,24 @@ public actor GeminiFreeClient {
         case 200..<300:
             break
         case 401, 403:
+            rejectedKeyDigest = keyDigest
             throw GeminiClientError.invalidAPIKey
         case 429:
-            let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
+            let retryAfter = Self.parseRetryAfter(
+                response.value(forHTTPHeaderField: "Retry-After"),
+                now: now()
+            )
+            let cooldown = min(
+                max(retryAfter ?? Self.defaultRateLimitCooldownSeconds, 1),
+                Self.maxRateLimitCooldownSeconds
+            )
+            rateLimitedUntil = now().addingTimeInterval(TimeInterval(cooldown))
             throw GeminiClientError.rateLimited(retryAfterSeconds: retryAfter)
         case 400:
             // Gemini returns 400 API_KEY_INVALID for malformed keys
-            let bodyText = String(data: data, encoding: .utf8) ?? ""
+            let bodyText = String(data: data.prefix(4_096), encoding: .utf8) ?? ""
             if bodyText.localizedCaseInsensitiveContains("API_KEY") {
+                rejectedKeyDigest = keyDigest
                 throw GeminiClientError.invalidAPIKey
             }
             throw GeminiClientError.malformedResponse
@@ -105,14 +188,44 @@ public actor GeminiFreeClient {
             throw GeminiClientError.offlineOrNetworkError("HTTP \(response.statusCode)")
         }
 
+        guard data.count <= Self.maxResponseBytes else {
+            throw GeminiClientError.malformedResponse
+        }
+
         let parsed = try Self.parseResponse(data)
         storeInCache(key: cacheKey, value: parsed)
         return parsed
     }
 
+    /// Drops every cached AI result and all back-off state (called when consent is revoked or the key changes).
     public func clearCache() {
         cache.removeAll()
         cacheOrder.removeAll()
+        rateLimitedUntil = nil
+        rejectedKeyDigest = nil
+    }
+
+    /// Number of cached analysis results (never exceeds `maxCacheEntries`).
+    public var cachedEntryCount: Int {
+        cache.count
+    }
+
+    /// Parses `Retry-After` as either delta-seconds or an HTTP-date. Returns `nil` when absent or unusable.
+    static func parseRetryAfter(_ headerValue: String?, now: Date) -> Int? {
+        guard let raw = headerValue?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if let seconds = Int(raw) {
+            return seconds >= 0 ? seconds : nil
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        guard let date = formatter.date(from: raw) else { return nil }
+        let delta = date.timeIntervalSince(now)
+        guard delta.isFinite, delta < TimeInterval(Int32.max) else { return nil }
+        return max(0, Int(delta.rounded(.up)))
     }
 
     // MARK: - Request Construction (Prompt-Injection Fenced + Header Auth)
@@ -122,11 +235,20 @@ public actor GeminiFreeClient {
         apiKey: String,
         modelID: String
     ) throws -> URLRequest {
-        let encodedModel = modelID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? modelID
-        guard let url = URL(
-            string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent"
-        ) else {
-            throw GeminiClientError.malformedResponse
+        // The model ID becomes a URL path segment: only a strict allow-list is accepted so a custom ID can
+        // never add path segments ("../"), a query, or a fragment and redirect the key + text to another endpoint.
+        guard GeminiModelIDValidator.isValid(modelID) else {
+            throw GeminiClientError.invalidModelID
+        }
+        guard
+            let url = URL(
+                string: "https://generativelanguage.googleapis.com/v1beta/models/\(modelID):generateContent"
+            ),
+            url.host == "generativelanguage.googleapis.com",
+            url.query == nil,
+            url.fragment == nil
+        else {
+            throw GeminiClientError.invalidModelID
         }
 
         var request = URLRequest(url: url)
@@ -135,8 +257,8 @@ public actor GeminiFreeClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
 
-        // Neutralize closing XML tag inside untrusted highlighted text to preserve fencing
-        let safeText = text.replacingOccurrences(of: "</highlighted_text>", with: "&lt;/highlighted_text&gt;")
+        // Neutralize every opening/closing fence-tag variant inside untrusted highlighted text to preserve fencing
+        let safeText = Self.neutralizeFenceTags(in: text)
 
         let payload = GenerateContentRequest(
             systemInstruction: .init(parts: [.init(text: Self.systemPrompt)]),
@@ -158,33 +280,61 @@ public actor GeminiFreeClient {
         return request
     }
 
+    /// Rewrites any `<highlighted_text>` / `</highlighted_text>` look-alike (any letter case, inner whitespace,
+    /// or attributes) found inside the untrusted text so it can neither close the fence early nor open a second one.
+    static func neutralizeFenceTags(in text: String) -> String {
+        let pattern = #/<\s*(/?)\s*highlighted_text\b[^>]*>/#.ignoresCase()
+        return text.replacing(pattern) { match in
+            "&lt;\(match.output.1)highlighted_text&gt;"
+        }
+    }
+
     static func parseResponse(_ data: Data) throws -> GeminiAnalysisResult {
         guard
+            data.count <= maxResponseBytes,
             let envelope = try? JSONDecoder().decode(GenerateContentResponse.self, from: data),
-            let jsonText = envelope.candidates?.first?.content?.parts?.first?.text,
-            let jsonData = jsonText.data(using: .utf8),
-            let dto = try? JSONDecoder().decode(StructuredReportDTO.self, from: jsonData)
+            let parts = envelope.candidates?.first?.content?.parts
+        else {
+            throw GeminiClientError.malformedResponse
+        }
+        let jsonText = stripMarkdownCodeFence(parts.compactMap(\.text).joined())
+        guard
+            !jsonText.isEmpty,
+            let dto = try? JSONDecoder().decode(StructuredReportDTO.self, from: Data(jsonText.utf8))
         else {
             throw GeminiClientError.malformedResponse
         }
 
+        // Model output is untrusted too: bound every list and string, strip control characters, keep one
+        // section per category, and give every item a stable unique ID so SwiftUI never sees duplicates.
+        var seenCategories: Set<ReportCategory> = []
         let sections: [ReportSection] = dto.sections.compactMap { sectionDTO in
-            guard let category = ReportCategory(rawValue: sectionDTO.category) else {
+            guard
+                let category = ReportCategory(rawValue: sectionDTO.category),
+                category != .theNinePartsOfSpeech,
+                !seenCategories.contains(category)
+            else {
                 return nil
             }
-            let items: [ReportItem] = sectionDTO.items.compactMap { itemDTO in
-                let label = itemDTO.label.trimmingCharacters(in: .whitespacesAndNewlines)
-                let value = itemDTO.value.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !label.isEmpty, !value.isEmpty else { return nil }
-                let detail = itemDTO.detail?.trimmingCharacters(in: .whitespacesAndNewlines)
-                return ReportItem(
-                    label: label,
-                    value: value,
-                    detail: (detail?.isEmpty == false) ? detail : nil,
-                    isSpeechCue: itemDTO.isSpeechCue ?? false
+            var items: [ReportItem] = []
+            for itemDTO in sectionDTO.items {
+                guard items.count < maxItemsPerSection else { break }
+                let label = sanitizeDisplayText(itemDTO.label, limit: maxLabelCharacters)
+                let value = sanitizeDisplayText(itemDTO.value, limit: maxValueCharacters)
+                guard !label.isEmpty, !value.isEmpty else { continue }
+                let detail = itemDTO.detail.map { sanitizeDisplayText($0, limit: maxDetailCharacters) }
+                items.append(
+                    ReportItem(
+                        id: "ai-\(category.rawValue)-\(items.count)",
+                        label: label,
+                        value: value,
+                        detail: (detail?.isEmpty == false) ? detail : nil,
+                        isSpeechCue: itemDTO.isSpeechCue ?? false
+                    )
                 )
             }
             guard !items.isEmpty else { return nil }
+            seenCategories.insert(category)
             return ReportSection(category: category, source: .geminiAI, items: items)
         }
 
@@ -192,6 +342,48 @@ public actor GeminiFreeClient {
             isSpeechOrDialogueText: dto.isSpeechOrDialogueText ?? false,
             sections: sections
         )
+    }
+
+    /// Collapses whitespace, removes control/format characters, and truncates to `limit` grapheme clusters.
+    static func sanitizeDisplayText(_ raw: String, limit: Int) -> String {
+        let cleanedScalars = raw.unicodeScalars.map { scalar -> Character in
+            // Bidirectional override/isolate controls can visually reorder a label to spoof another one.
+            if (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value) {
+                return " "
+            }
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator:
+                return " "
+            default:
+                return Character(scalar)
+            }
+        }
+        let collapsed = String(cleanedScalars)
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
+        guard collapsed.count > limit else { return collapsed }
+        return String(collapsed.prefix(max(0, limit - 1))) + "…"
+    }
+
+    /// Accepts a JSON payload that the model wrapped in a Markdown code fence despite `responseMimeType`.
+    static func stripMarkdownCodeFence(_ raw: String) -> String {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("```") else { return text }
+        if let firstNewline = text.firstIndex(where: { $0.isNewline }) {
+            text = String(text[text.index(after: firstNewline)...])
+        } else {
+            text = String(text.dropFirst(3))
+        }
+        if text.hasSuffix("```") {
+            text = String(text.dropLast(3))
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func touchCacheEntry(_ key: String) {
+        guard let index = cacheOrder.firstIndex(of: key), index != cacheOrder.count - 1 else { return }
+        cacheOrder.remove(at: index)
+        cacheOrder.append(key)
     }
 
     private func storeInCache(key: String, value: GeminiAnalysisResult) {
@@ -206,8 +398,11 @@ public actor GeminiFreeClient {
     }
 
     private static func makeCacheKey(modelID: String, text: String) -> String {
-        let digest = SHA256.hash(data: Data("\(modelID)::\(text)".utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
+        digest("\(modelID)::\(text)")
+    }
+
+    private static func digest(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private static let systemPrompt: String = """

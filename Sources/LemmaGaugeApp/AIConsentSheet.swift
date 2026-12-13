@@ -32,22 +32,32 @@ struct AIConsentSheet: View {
                 .fill(palette.outline)
                 .frame(height: 1)
 
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(AIConsentState.disclosureBullets.enumerated()), id: \.offset) { index, bullet in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text("\(index + 1).")
-                            .font(.subheadline.weight(.bold).monospacedDigit())
-                            .foregroundStyle(palette.secondaryInk)
-                            .frame(minWidth: 20, alignment: .trailing)
-                        Text(bullet)
-                            .font(.subheadline)
-                            .foregroundStyle(palette.ink)
-                            .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(AIConsentState.disclosureBullets.enumerated()), id: \.offset) { index, bullet in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("\(index + 1).")
+                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .foregroundStyle(palette.secondaryInk)
+                                .frame(minWidth: 20, alignment: .trailing)
+                            Text(bullet)
+                                .font(.subheadline)
+                                .foregroundStyle(palette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
+                .padding(12)
             }
-            .padding(12)
+            .frame(maxHeight: 280)
             .monochromeCard(cornerRadius: 10)
+
+            if let termsURL = URL(string: AIConsentState.thirdPartyTermsURLString) {
+                Link("Read Google's Gemini API Terms (opens in your browser)", destination: termsURL)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(palette.ink)
+                    .underline()
+            }
 
             Rectangle()
                 .fill(palette.outline)
@@ -62,11 +72,12 @@ struct AIConsentSheet: View {
 
                 Spacer()
 
+                // Deliberately NOT the default (Return) action: consent to third-party AI sharing must be an
+                // explicit, affirmative choice and can never be given by an accidental key press.
                 Button("I Understand & Enable Gemini Analysis") {
                     onAccept()
                 }
                 .buttonStyle(MonochromePrimaryButtonStyle())
-                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)

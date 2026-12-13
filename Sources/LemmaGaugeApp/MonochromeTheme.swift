@@ -1,4 +1,5 @@
 #if os(macOS)
+import LemmaGaugeCore
 import SwiftUI
 
 /// Adaptive strict Black/White monochrome theme for Light and Dark modes
@@ -6,34 +7,39 @@ import SwiftUI
 struct MonochromePalette {
     let colorScheme: ColorScheme
 
+    /// Numeric palette shared with the unit tests that assert the WCAG 2.2 AA contrast thresholds.
+    private var spec: MonochromeSpec {
+        colorScheme == .dark ? .dark : .light
+    }
+
     /// Primary window/card surface: pure white in Light Mode, pure black in Dark Mode.
     var surface: Color {
-        colorScheme == .dark ? .black : .white
+        Color(white: spec.surface)
     }
 
     /// Subtle elevated surface for nested inputs/containers while staying strictly monochrome.
     var elevatedSurface: Color {
-        colorScheme == .dark ? Color(white: 0.08) : Color(white: 0.97)
+        Color(white: spec.elevatedSurface)
     }
 
     /// Primary ink: pure black in Light Mode, pure white in Dark Mode.
     var ink: Color {
-        colorScheme == .dark ? .white : .black
+        Color(white: spec.ink)
     }
 
     /// Secondary ink with high contrast (>= 7:1) in both Light and Dark modes.
     var secondaryInk: Color {
-        colorScheme == .dark ? Color(white: 0.78) : Color(white: 0.28)
+        Color(white: spec.secondaryInk)
     }
 
-    /// Standard readable outline for cards, inputs, and dividers.
+    /// Standard outline for cards, inputs, and dividers (>= 3:1 against adjacent surfaces, WCAG 1.4.11).
     var outline: Color {
-        colorScheme == .dark ? Color.white.opacity(0.35) : Color.black.opacity(0.30)
+        Color(white: spec.ink).opacity(spec.outlineOpacity)
     }
 
     /// High-emphasis outline for banners, active status pills, and primary controls.
     var strongOutline: Color {
-        colorScheme == .dark ? Color.white.opacity(0.80) : Color.black.opacity(0.75)
+        Color(white: spec.ink).opacity(spec.strongOutlineOpacity)
     }
 }
 
@@ -61,18 +67,25 @@ struct MonochromeCardModifier: ViewModifier {
 
 struct MonochromeInputOutlineModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    @FocusState private var containsFocus: Bool
     var cornerRadius: CGFloat = 8
 
     func body(content: Content) -> some View {
         let palette = MonochromePalette(colorScheme: colorScheme)
         content
+            // Plain-style text fields draw no focus ring of their own: thicken the outline while the field
+            // inside has keyboard focus so the focus position is always visible (WCAG 2.4.7).
+            .focused($containsFocus)
             .background(
                 palette.elevatedSurface,
                 in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(palette.outline, lineWidth: 1.0)
+                    .strokeBorder(
+                        containsFocus ? palette.ink : palette.outline,
+                        lineWidth: containsFocus ? 2.0 : 1.0
+                    )
             )
     }
 }

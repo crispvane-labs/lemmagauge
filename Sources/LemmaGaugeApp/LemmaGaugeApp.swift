@@ -3,6 +3,118 @@ import AppKit
 import LemmaGaugeCore
 import SwiftUI
 
+/// `UserDefaults` keys shared by `@AppStorage` properties and `AppRuntime`.
+enum PreferenceKey {
+    static let showWordCountWidget = "showWordCountWidget"
+    static let showCharacterCountWidget = "showCharacterCountWidget"
+    static let characterCountMode = "characterCountMode"
+    static let enableAccessibilityTracking = "enableAccessibilityTracking"
+    static let enableOptInClipboardWatch = "enableOptInClipboardWatch"
+    static let geminiSelectedModel = "geminiSelectedModel"
+    static let geminiCustomModelID = "geminiCustomModelID"
+    static let geminiAIConsentAccepted = "geminiAIConsentAccepted"
+    static let geminiAIConsentVersion = "geminiAIConsentVersion"
+    static let geminiAIConsentTimestamp = "geminiAIConsentTimestamp"
+    static let appAppearanceMode = "appAppearanceMode"
+}
+
+/// Owns the long-lived models and keeps them in sync with persisted preferences for the whole process
+/// lifetime.
+///
+/// The wiring used to live in `.onAppear` / `.onChange` modifiers on the main report window. Those only run
+/// while that window exists, so with the window closed (the app keeps running in the menu bar) a privacy
+/// switch flipped in Settings, such as turning Clipboard Watch off, was saved but never reached the capture
+/// coordinator. `AppRuntime` starts from the app delegate and observes `UserDefaults` directly instead.
+@MainActor
+final class AppRuntime {
+    static let shared = AppRuntime()
+
+    let viewModel = LemmaGaugeViewModel()
+    let captureCoordinator = SelectionCaptureCoordinator()
+    let geminiSettings = GeminiSettingsController()
+
+    private var defaultsObserver: (any NSObjectProtocol)?
+    private var isStarted = false
+
+    private init() {}
+
+    func start() {
+        guard !isStarted else { return }
+        isStarted = true
+        syncFromDefaults()
+        viewModel.attachGeminiSettings(geminiSettings)
+        captureCoordinator.attach(to: viewModel)
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: UserDefaults.standard,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.syncFromDefaults()
+            }
+        }
+    }
+
+    /// Idempotent: every property is only assigned when its value actually changed.
+    func syncFromDefaults() {
+        let defaults = UserDefaults.standard
+
+        func bool(_ key: String, default defaultValue: Bool) -> Bool {
+            defaults.object(forKey: key) == nil ? defaultValue : defaults.bool(forKey: key)
+        }
+
+        let showWords = bool(PreferenceKey.showWordCountWidget, default: true)
+        if viewModel.showWordCountWidget != showWords { viewModel.showWordCountWidget = showWords }
+
+        let showCharacters = bool(PreferenceKey.showCharacterCountWidget, default: true)
+        if viewModel.showCharacterCountWidget != showCharacters { viewModel.showCharacterCountWidget = showCharacters }
+
+        if let raw = defaults.string(forKey: PreferenceKey.characterCountMode),
+           let mode = CharacterCountMode(rawValue: raw),
+           viewModel.characterCountMode != mode {
+            viewModel.characterCountMode = mode
+        }
+
+        captureCoordinator.enableAccessibilityTracking = bool(PreferenceKey.enableAccessibilityTracking, default: true)
+        captureCoordinator.enableOptInClipboardWatch = bool(PreferenceKey.enableOptInClipboardWatch, default: false)
+
+        if let raw = defaults.string(forKey: PreferenceKey.geminiSelectedModel),
+           let model = GeminiFreeModel(rawValue: raw),
+           geminiSettings.selectedModel != model {
+            geminiSettings.selectedModel = model
+        }
+        let customModelID = defaults.string(forKey: PreferenceKey.geminiCustomModelID) ?? ""
+        if geminiSettings.customModelID != customModelID { geminiSettings.customModelID = customModelID }
+
+        // Consent is restored with its real timestamp and only for the disclosure version the user accepted.
+        let storedTimestamp = defaults.double(forKey: PreferenceKey.geminiAIConsentTimestamp)
+        let restoredConsent = AIConsentState.restored(
+            accepted: defaults.bool(forKey: PreferenceKey.geminiAIConsentAccepted),
+            version: defaults.string(forKey: PreferenceKey.geminiAIConsentVersion),
+            timestamp: storedTimestamp > 0 ? Date(timeIntervalSince1970: storedTimestamp) : nil
+        )
+        if geminiSettings.consentState != restoredConsent { geminiSettings.consentState = restoredConsent }
+
+        applyAppAppearance()
+    }
+
+    private func applyAppAppearance() {
+        let raw = UserDefaults.standard.string(forKey: PreferenceKey.appAppearanceMode) ?? ""
+        let target: NSAppearance?
+        switch AppAppearanceMode(rawValue: raw) ?? .system {
+        case .system:
+            target = nil
+        case .light:
+            target = NSAppearance(named: .aqua)
+        case .dark:
+            target = NSAppearance(named: .darkAqua)
+        }
+        if NSApplication.shared.appearance?.name != target?.name {
+            NSApplication.shared.appearance = target
+        }
+    }
+}
+
 /// Handles macOS Dock icon clicks to reopen the single main window when closed ("Invisible Window" rule).
 @MainActor
 final class LemmaGaugeAppDelegate: NSObject, NSApplicationDelegate {
@@ -10,6 +122,8 @@ final class LemmaGaugeAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.regular)
+        // Wire capture, AI settings, and persisted preferences once at launch, independent of any window.
+        AppRuntime.shared.start()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
             object: nil,
@@ -107,7 +221,14 @@ final class LemmaGaugeAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
-            onReopenMainWindow?()
+            if let onReopenMainWindow {
+                onReopenMainWindow()
+            } else if let existing = NSApplication.shared.windows.first(where: {
+                $0.identifier?.rawValue.contains(LemmaGaugeApp.mainWindowID) == true
+            }) {
+                // Fallback when the SwiftUI scene has not handed over its openWindow action yet.
+                existing.makeKeyAndOrderFront(nil)
+            }
         }
         NSApplication.shared.activate(ignoringOtherApps: true)
         return true
@@ -123,20 +244,22 @@ struct LemmaGaugeApp: App {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
 
-    @State private var viewModel = LemmaGaugeViewModel()
-    @State private var captureCoordinator = SelectionCaptureCoordinator()
-    @State private var geminiSettings = GeminiSettingsController()
+    private var viewModel: LemmaGaugeViewModel { AppRuntime.shared.viewModel }
+    private var captureCoordinator: SelectionCaptureCoordinator { AppRuntime.shared.captureCoordinator }
+    private var geminiSettings: GeminiSettingsController { AppRuntime.shared.geminiSettings }
     @State private var helpState = HelpViewerState()
 
-    @AppStorage("showWordCountWidget") private var showWordCountWidget = true
-    @AppStorage("showCharacterCountWidget") private var showCharacterCountWidget = true
-    @AppStorage("characterCountMode") private var storedCharModeRaw = CharacterCountMode.includingWhitespace.rawValue
-    @AppStorage("enableAccessibilityTracking") private var enableAccessibilityTracking = true
-    @AppStorage("enableOptInClipboardWatch") private var enableOptInClipboardWatch = false
-    @AppStorage("geminiSelectedModel") private var storedGeminiModelRaw = GeminiFreeModel.gemini35FlashLite.rawValue
-    @AppStorage("geminiCustomModelID") private var storedCustomModelID = ""
-    @AppStorage("geminiAIConsentAccepted") private var storedAIConsentAccepted = false
-    @AppStorage("appAppearanceMode") private var storedAppearanceModeRaw = AppAppearanceMode.system.rawValue
+    @AppStorage(PreferenceKey.showWordCountWidget) private var showWordCountWidget = true
+    @AppStorage(PreferenceKey.showCharacterCountWidget) private var showCharacterCountWidget = true
+    @AppStorage(PreferenceKey.characterCountMode) private var storedCharModeRaw = CharacterCountMode.includingWhitespace.rawValue
+    @AppStorage(PreferenceKey.enableAccessibilityTracking) private var enableAccessibilityTracking = true
+    @AppStorage(PreferenceKey.enableOptInClipboardWatch) private var enableOptInClipboardWatch = false
+    @AppStorage(PreferenceKey.geminiSelectedModel) private var storedGeminiModelRaw = GeminiFreeModel.gemini35FlashLite.rawValue
+    @AppStorage(PreferenceKey.geminiCustomModelID) private var storedCustomModelID = ""
+    @AppStorage(PreferenceKey.geminiAIConsentAccepted) private var storedAIConsentAccepted = false
+    @AppStorage(PreferenceKey.geminiAIConsentVersion) private var storedAIConsentVersion = ""
+    @AppStorage(PreferenceKey.geminiAIConsentTimestamp) private var storedAIConsentTimestamp = 0.0
+    @AppStorage(PreferenceKey.appAppearanceMode) private var storedAppearanceModeRaw = AppAppearanceMode.system.rawValue
 
     private var appearanceMode: AppAppearanceMode {
         AppAppearanceMode(rawValue: storedAppearanceModeRaw) ?? .system
@@ -162,45 +285,19 @@ struct LemmaGaugeApp: App {
                 geminiSettings: geminiSettings
             )
             .onAppear {
-                syncPreferencesToModels()
-                viewModel.attachGeminiSettings(geminiSettings)
-                captureCoordinator.attach(to: viewModel)
+                // Preference syncing is owned by AppRuntime (UserDefaults observer); starting is idempotent.
+                AppRuntime.shared.start()
                 appDelegate.onReopenMainWindow = { [openWindow] in
                     openWindow(id: Self.mainWindowID)
                 }
                 appDelegate.scheduleTopLevelMenuBarSort()
             }
-            .onChange(of: showWordCountWidget) { _, newValue in
-                viewModel.showWordCountWidget = newValue
-            }
-            .onChange(of: showCharacterCountWidget) { _, newValue in
-                viewModel.showCharacterCountWidget = newValue
-            }
-            .onChange(of: storedCharModeRaw) { _, newValue in
-                if let mode = CharacterCountMode(rawValue: newValue) {
-                    viewModel.characterCountMode = mode
-                }
-            }
-            .onChange(of: enableAccessibilityTracking) { _, newValue in
-                captureCoordinator.enableAccessibilityTracking = newValue
-            }
-            .onChange(of: enableOptInClipboardWatch) { _, newValue in
-                captureCoordinator.enableOptInClipboardWatch = newValue
-            }
-            .onChange(of: storedGeminiModelRaw) { _, newValue in
-                if let model = GeminiFreeModel(rawValue: newValue) {
-                    geminiSettings.selectedModel = model
-                }
-            }
-            .onChange(of: storedCustomModelID) { _, newValue in
-                geminiSettings.customModelID = newValue
-            }
-            .onChange(of: storedAppearanceModeRaw) { _, _ in
-                applyAppAppearance()
-            }
             .preferredColorScheme(preferredColorScheme)
         }
         .defaultSize(width: 680, height: 660)
+        // Always present the report window at launch, even if it was closed when the app last quit, so the
+        // app can never start with no window and no way to bring one back.
+        .defaultLaunchBehavior(.presented)
         .commands {
             // Keep "About LemmaGauge" under the App Name menu opening the full About view
             CommandGroup(replacing: .appInfo) {
@@ -395,50 +492,14 @@ struct LemmaGaugeApp: App {
                 storedGeminiModelRaw: $storedGeminiModelRaw,
                 storedCustomModelID: $storedCustomModelID,
                 storedAIConsentAccepted: $storedAIConsentAccepted,
+                storedAIConsentVersion: $storedAIConsentVersion,
+                storedAIConsentTimestamp: $storedAIConsentTimestamp,
                 storedAppearanceModeRaw: $storedAppearanceModeRaw,
                 captureCoordinator: captureCoordinator,
                 geminiSettings: geminiSettings
             )
             .preferredColorScheme(preferredColorScheme)
         }
-    }
-
-    private func syncPreferencesToModels() {
-        viewModel.showWordCountWidget = showWordCountWidget
-        viewModel.showCharacterCountWidget = showCharacterCountWidget
-        if let mode = CharacterCountMode(rawValue: storedCharModeRaw) {
-            viewModel.characterCountMode = mode
-        }
-        captureCoordinator.enableAccessibilityTracking = enableAccessibilityTracking
-        captureCoordinator.enableOptInClipboardWatch = enableOptInClipboardWatch
-        if let model = GeminiFreeModel(rawValue: storedGeminiModelRaw) {
-            geminiSettings.selectedModel = model
-        }
-        geminiSettings.customModelID = storedCustomModelID
-        geminiSettings.consentState = AIConsentState(
-            hasAcceptedThirdPartyAIConsent: storedAIConsentAccepted,
-            consentTimestamp: storedAIConsentAccepted ? Date() : nil
-        )
-        applyAppAppearance()
-    }
-
-    private func applyAppAppearance() {
-        switch appearanceMode {
-        case .system:
-            NSApplication.shared.appearance = nil
-        case .light:
-            NSApplication.shared.appearance = NSAppearance(named: .aqua)
-        case .dark:
-            NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
-        }
-    }
-
-    private func toggleLightDarkMode() {
-        let effective = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
-        let currentIsDark = (effective == .darkAqua)
-        let nextMode = appearanceMode.toggledLightDark(currentSystemIsDark: currentIsDark)
-        storedAppearanceModeRaw = nextMode.rawValue
-        applyAppAppearance()
     }
 
     private func openAndFocusMainWindow() {
@@ -462,6 +523,7 @@ struct LemmaGaugeApp: App {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(viewModel.report.formattedNumberedReport(), forType: .string)
+        pasteboard.setData(Data(), forType: SelectionCaptureCoordinator.ownCopyPasteboardType)
     }
 
     private func copyZeroPIIDiagnostics() {
@@ -478,6 +540,7 @@ struct LemmaGaugeApp: App {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(summary, forType: .string)
+        pasteboard.setData(Data(), forType: SelectionCaptureCoordinator.ownCopyPasteboardType)
     }
 }
 #endif

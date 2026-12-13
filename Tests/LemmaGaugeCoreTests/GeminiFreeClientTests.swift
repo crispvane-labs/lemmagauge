@@ -210,8 +210,13 @@ struct GeminiFreeClientTests {
         // Immediate 0 ms local count
         #expect(vm.wordWidgetLabel == "4 W")
 
-        // Wait briefly past 30 ms debounce for mocked AI merge
-        try await Task.sleep(for: .milliseconds(120))
+        // Poll for the mocked AI merge instead of a fixed sleep: a fixed 120 ms wait was
+        // flaky whenever other main-actor tests ran in parallel.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while ContinuousClock.now < deadline,
+              !vm.report.sections.contains(where: { $0.category == .persuasiveAppeals }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(vm.report.sections.contains { $0.category == .persuasiveAppeals })
         #expect(vm.aiStatusMessage == nil)
     }

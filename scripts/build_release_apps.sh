@@ -3,7 +3,15 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist"
-SCRATCH_BASE="${LEMMAGAUGE_SCRATCH_BASE:-/tmp/lemmagauge-release}"
+# A private, unpredictable scratch directory (mktemp) instead of a fixed world-writable /tmp path,
+# so another local user cannot pre-create or symlink the build location.
+if [[ -n "${LEMMAGAUGE_SCRATCH_BASE:-}" ]]; then
+  SCRATCH_BASE="${LEMMAGAUGE_SCRATCH_BASE}"
+  mkdir -p "${SCRATCH_BASE}"
+else
+  SCRATCH_BASE="$(mktemp -d "${TMPDIR:-/tmp}/lemmagauge-release.XXXXXXXX")"
+  trap 'rm -rf "${SCRATCH_BASE}"' EXIT
+fi
 SIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
 mkdir -p "${DIST_DIR}"
@@ -26,21 +34,27 @@ build_channel() {
     swift build
     -c release
     --arch arm64
-    --disable-sandbox
     --scratch-path "${scratch_dir}"
     --cache-path "${SCRATCH_BASE}/spm-cache"
     --config-path "${SCRATCH_BASE}/spm-config"
     --security-path "${SCRATCH_BASE}/spm-security"
   )
+  if [[ "${LEMMAGAUGE_DISABLE_SPM_SANDBOX:-0}" == "1" ]]; then
+    build_args+=(--disable-sandbox)
+  fi
   if [[ -n "${extra_swift_flag}" ]]; then
     build_args+=(-Xswiftc "${extra_swift_flag}")
   fi
 
   CLANG_MODULE_CACHE_PATH="${SCRATCH_BASE}/clang-cache" "${build_args[@]}"
 
-  local bin_path="${scratch_dir}/arm64-apple-macosx/release/LemmaGaugeApp"
+  # Ask SwiftPM where it put the product instead of assuming a build-directory layout.
+  local bin_dir
+  bin_dir="$(CLANG_MODULE_CACHE_PATH="${SCRATCH_BASE}/clang-cache" "${build_args[@]}" --show-bin-path)"
+  local bin_path="${bin_dir}/LemmaGaugeApp"
   if [[ ! -f "${bin_path}" ]]; then
-    bin_path="${scratch_dir}/release/LemmaGaugeApp"
+    echo "ERROR: built binary not found at ${bin_path}" >&2
+    exit 1
   fi
 
   rm -rf "${app_bundle}"
@@ -59,10 +73,12 @@ build_channel() {
     "${ROOT_DIR}/Config/Info.plist" > "${contents_dir}/Info.plist"
 
   echo "==> Signing ${app_name}.app with entitlements (${entitlements})..."
-  codesign --force --deep --options runtime \
-    --entitlements "${ROOT_DIR}/${entitlements}" \
-    --sign "${SIGN_IDENTITY}" \
-    "${app_bundle}"
+  local sign_args=(--force --options runtime --entitlements "${ROOT_DIR}/${entitlements}" --sign "${SIGN_IDENTITY}")
+  if [[ "${SIGN_IDENTITY}" != "-" ]]; then
+    # Notarization requires a secure timestamp; ad-hoc signatures cannot carry one.
+    sign_args+=(--timestamp)
+  fi
+  codesign "${sign_args[@]}" "${app_bundle}"
 
   echo "==> Verifying architecture & code signature for ${app_name}.app..."
   lipo -info "${macos_dir}/LemmaGauge"

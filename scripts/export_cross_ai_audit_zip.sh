@@ -3,12 +3,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="${ROOT_DIR}/dist"
-STAGE_DIR="/tmp/lemmagauge-cross-ai-stage"
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lemmagauge-cross-ai-stage.XXXXXXXX")"
+trap 'rm -rf "${STAGE_DIR}"' EXIT
 OUT_ZIP="${DIST_DIR}/lemmagauge-v0.1-source-audit.zip"
 
 mkdir -p "${DIST_DIR}"
-rm -rf "${STAGE_DIR}" "${OUT_ZIP}"
-mkdir -p "${STAGE_DIR}"
+rm -f "${OUT_ZIP}"
 
 # Copy strictly zero-PII source code, tests, docs, and compliance manifests (ZERO binaries/installers/.git)
 cp -R \
@@ -58,7 +58,13 @@ EOF
 # Remove any stray .DS_Store files before zipping
 find "${STAGE_DIR}" -name ".DS_Store" -delete
 
+# Fail closed if any compiled artifact slipped into the stage (source-only supply-chain rule).
+if find "${STAGE_DIR}" \( -name "*.app" -o -name "*.dmg" -o -name "*.pkg" -o -name "*.ipa" \
+  -o -name "*.dylib" -o -name "*.so" -o -name ".build" \) -print -quit | grep -q .; then
+  echo "ERROR: compiled artifact found in audit stage; refusing to create the ZIP." >&2
+  exit 1
+fi
+
 (cd "${STAGE_DIR}" && zip -r -q "${OUT_ZIP}" .)
-rm -rf "${STAGE_DIR}"
 
 echo "Created source-only Cross-AI Audit ZIP: ${OUT_ZIP}"

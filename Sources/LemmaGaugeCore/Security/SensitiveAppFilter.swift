@@ -21,8 +21,34 @@ public struct SensitiveAppFilter: Sendable, Equatable {
         "org.keepassxc.keepassxc",
         "com.apple.terminal",
         "com.googlecode.iterm2",
+        "com.lastpass.lastpass",
+        "in.sinew.enpass-desktop",
+        "me.proton.pass.electron",
+        "dev.warp.warp-stable",
+        "com.mitchellh.ghostty",
+        "net.kovidgoyal.kitty",
+        "org.alacritty",
+        "com.github.wez.wezterm",
+        "co.zeit.hyper",
     ]
 
+    /// Vendor bundle-ID families (lower-cased prefixes). Password managers ship helper, launcher, beta, and
+    /// App Store variants under the same prefix; matching the family keeps a renamed variant from slipping through.
+    public static let defaultExcludedBundleIDPrefixes: [String] = [
+        "com.1password.",
+        "com.agilebits.",
+        "com.bitwarden.",
+        "com.dashlane.",
+        "com.lastpass.",
+        "com.nordpass.",
+        "com.keepersecurity.",
+        "com.callpod.keepermac",
+        "me.proton.pass",
+        "org.keepassxc.",
+    ]
+
+    /// Secure text fields report role `AXTextField` with **subrole** `AXSecureTextField`, so both the
+    /// role and the subrole of the focused element are compared against this set.
     public static let secureAccessibilityRoles: Set<String> = [
         "AXSecureTextField",
         "AXPasswordField",
@@ -40,6 +66,7 @@ public struct SensitiveAppFilter: Sendable, Equatable {
         bundleIdentifier: String?,
         isSecureInputEnabled: Bool,
         accessibilityRole: String? = nil,
+        accessibilitySubrole: String? = nil,
         hasConcealedPasteboardType: Bool = false
     ) -> String? {
         if isSecureInputEnabled {
@@ -51,8 +78,14 @@ public struct SensitiveAppFilter: Sendable, Equatable {
         if let role = accessibilityRole, Self.secureAccessibilityRoles.contains(role) {
             return "Password field — live capture paused"
         }
-        if let bundleID = bundleIdentifier?.lowercased(), excludedBundleIDs.contains(bundleID) {
-            return "Excluded sensitive app — live capture paused"
+        if let subrole = accessibilitySubrole, Self.secureAccessibilityRoles.contains(subrole) {
+            return "Password field — live capture paused"
+        }
+        if let bundleID = bundleIdentifier?.lowercased() {
+            if excludedBundleIDs.contains(bundleID)
+                || Self.defaultExcludedBundleIDPrefixes.contains(where: { bundleID.hasPrefix($0) }) {
+                return "Excluded sensitive app — live capture paused"
+            }
         }
         return nil
     }
@@ -61,12 +94,14 @@ public struct SensitiveAppFilter: Sendable, Equatable {
         bundleIdentifier: String?,
         isSecureInputEnabled: Bool,
         accessibilityRole: String? = nil,
+        accessibilitySubrole: String? = nil,
         hasConcealedPasteboardType: Bool = false
     ) -> Bool {
         blockReason(
             bundleIdentifier: bundleIdentifier,
             isSecureInputEnabled: isSecureInputEnabled,
             accessibilityRole: accessibilityRole,
+            accessibilitySubrole: accessibilitySubrole,
             hasConcealedPasteboardType: hasConcealedPasteboardType
         ) != nil
     }

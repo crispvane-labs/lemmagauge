@@ -12,6 +12,8 @@ struct SettingsView: View {
     @Binding var storedGeminiModelRaw: String
     @Binding var storedCustomModelID: String
     @Binding var storedAIConsentAccepted: Bool
+    @Binding var storedAIConsentVersion: String
+    @Binding var storedAIConsentTimestamp: Double
     @Binding var storedAppearanceModeRaw: String
 
     let captureCoordinator: SelectionCaptureCoordinator
@@ -128,18 +130,26 @@ struct SettingsView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .monochromeInputOutline(cornerRadius: 8)
+                            .accessibilityLabel("Custom Gemini model ID")
+                        if geminiSettings.isCustomModelIDInvalid {
+                            Label(
+                                "Model IDs may contain only letters, digits, hyphens, dots, and underscores. Using the default model until this is corrected.",
+                                systemImage: "exclamationmark.triangle.fill"
+                            )
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.ink)
+                        }
                     }
 
                     HStack {
                         Text("Third-Party AI Data Consent")
                         Spacer()
-                        if geminiSettings.consentState.hasAcceptedThirdPartyAIConsent {
+                        if geminiSettings.consentState.isValidForCurrentDisclosure {
                             Label("Opted In", systemImage: "checkmark.shield.fill")
                                 .font(.caption.weight(.semibold))
                                 .monochromeBadge(filled: true)
                             Button("Revoke") {
-                                geminiSettings.revokeConsent()
-                                storedAIConsentAccepted = false
+                                persistConsentRevocation()
                             }
                             .buttonStyle(MonochromeOutlinedButtonStyle())
                         } else {
@@ -169,17 +179,33 @@ struct SettingsView: View {
         .sheet(isPresented: $showConsentSheet) {
             AIConsentSheet(
                 onAccept: {
-                    geminiSettings.grantConsent()
-                    storedAIConsentAccepted = true
+                    persistConsentGrant()
                     showConsentSheet = false
                 },
                 onDecline: {
-                    geminiSettings.revokeConsent()
-                    storedAIConsentAccepted = false
+                    persistConsentRevocation()
                     showConsentSheet = false
                 }
             )
         }
+    }
+
+    /// Records consent together with the disclosure version shown and the moment it was given.
+    /// The "accepted" flag is written last so a partially written record can never read as valid consent.
+    private func persistConsentGrant() {
+        let grantedAt = Date()
+        geminiSettings.grantConsent(at: grantedAt)
+        storedAIConsentVersion = AIConsentState.currentDisclosureVersion
+        storedAIConsentTimestamp = grantedAt.timeIntervalSince1970
+        storedAIConsentAccepted = true
+    }
+
+    /// The "accepted" flag is cleared first, then the rest of the record.
+    private func persistConsentRevocation() {
+        storedAIConsentAccepted = false
+        storedAIConsentVersion = ""
+        storedAIConsentTimestamp = 0
+        geminiSettings.revokeConsent()
     }
 
     private func settingsCard<Content: View>(
