@@ -14,7 +14,7 @@
    - **Expected:** Opens cleanly in `< 2s` with zero account login wall, zero unexpected permission prompts, two menu bar widgets (`0 W` and `0 C`), and `AI: Offline Only` in the main window header.
 2. **Core Workflow 1 — Live Highlight Word & Character Counting:**
    - *(Direct Channel)* Click **Grant Access…** in the banner or Settings (`⌘,`) to authorize macOS Accessibility access. Highlight text in Notes, Pages, TextEdit, or Safari.
-   - *(Mac App Store Sandbox Channel)* Enable **Opt-In Clipboard Watch** in Settings (`⌘,`), use **Services → Analyze with LemmaGauge**, or paste into **Analyzed Text**.
+   - *(Mac App Store Sandbox Channel)* Enable **Opt-In Clipboard Watch** in Settings (`⌘,`) or use **Services → Analyze with LemmaGauge**.
    - **Expected:** Both menu bar widgets (`W` and `C`), Fixed Row 1 (`Word Count`), Fixed Row 2 (`Character Count`), and on-device numbered sections (`Mechanics of Writing vs. Speech` and `The Nine Parts of Speech`) update live.
 3. **Core Workflow 2 — Optional BYOK Gemini Deep Linguistic Analysis:**
    - Open **Settings (`⌘,`)**, paste a personal Gemini Free API key into the `SecureField`, and click **Save to Keychain**.

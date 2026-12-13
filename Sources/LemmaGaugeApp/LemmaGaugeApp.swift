@@ -10,6 +10,99 @@ final class LemmaGaugeAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.regular)
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.enforceMenuBarLayout()
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSMenu.didBeginTrackingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.enforceMenuBarLayout()
+            }
+        }
+        scheduleTopLevelMenuBarSort()
+    }
+
+    /// Enforces menu bar layout:
+    /// 1. Removes the SwiftUI auto-injected `Settings…` item under the App Name menu (`LemmaGauge`)
+    ///    without deleting the Settings scene or `Settings -> Open Settings… (⌘,)`.
+    /// 2. Sorts all top-level menu bar items on the same row as `Help` strictly alphabetically,
+    ///    keeping the leftmost App Name menu (`LemmaGauge`) at index 0 and preserving macOS Help/Window menus.
+    func scheduleTopLevelMenuBarSort() {
+        Task { @MainActor in
+            for delayMs in [100, 300, 700] {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+                enforceMenuBarLayout()
+            }
+        }
+    }
+
+    func enforceMenuBarLayout() {
+        removeDuplicateSettingsUnderAppMenu()
+        sortTopLevelMenusAlphabetically()
+    }
+
+    private func removeDuplicateSettingsUnderAppMenu() {
+        guard let appMenu = NSApplication.shared.mainMenu?.items.first?.submenu else { return }
+        let indicesToRemove = appMenu.items.enumerated().compactMap { index, item -> Int? in
+            let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if title == "settings…" || title == "settings..." || title == "preferences…" || title == "preferences..." {
+                return index
+            }
+            return nil
+        }
+        for index in indicesToRemove.reversed() {
+            appMenu.removeItem(at: index)
+        }
+        // Clean up any consecutive separators left behind
+        var i = 0
+        while i + 1 < appMenu.items.count {
+            if appMenu.items[i].isSeparatorItem && appMenu.items[i + 1].isSeparatorItem {
+                appMenu.removeItem(at: i + 1)
+            } else {
+                i += 1
+            }
+        }
+    }
+
+    func sortTopLevelMenusAlphabetically() {
+        guard let mainMenu = NSApplication.shared.mainMenu, mainMenu.items.count > 2 else {
+            return
+        }
+
+        let currentTitles = mainMenu.items.map(\.title)
+        let targetTitles = MenuBarTopLevelSorter.sortedTopLevelMenuTitles(currentTitles)
+        guard currentTitles != targetTitles else { return }
+
+        let savedHelpMenu = NSApplication.shared.helpMenu
+        let savedWindowsMenu = NSApplication.shared.windowsMenu
+
+        let peerItems = Array(mainMenu.items.dropFirst())
+        let sortedPeerItems = peerItems.sorted {
+            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+
+        for item in peerItems {
+            mainMenu.removeItem(item)
+        }
+        for item in sortedPeerItems {
+            mainMenu.addItem(item)
+        }
+
+        if let savedHelpMenu {
+            NSApplication.shared.helpMenu = savedHelpMenu
+        }
+        if let savedWindowsMenu {
+            NSApplication.shared.windowsMenu = savedWindowsMenu
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -43,6 +136,22 @@ struct LemmaGaugeApp: App {
     @AppStorage("geminiSelectedModel") private var storedGeminiModelRaw = GeminiFreeModel.gemini35FlashLite.rawValue
     @AppStorage("geminiCustomModelID") private var storedCustomModelID = ""
     @AppStorage("geminiAIConsentAccepted") private var storedAIConsentAccepted = false
+    @AppStorage("appAppearanceMode") private var storedAppearanceModeRaw = AppAppearanceMode.system.rawValue
+
+    private var appearanceMode: AppAppearanceMode {
+        AppAppearanceMode(rawValue: storedAppearanceModeRaw) ?? .system
+    }
+
+    private var preferredColorScheme: ColorScheme? {
+        switch appearanceMode {
+        case .system:
+            return nil
+        case .light:
+            return .light
+        case .dark:
+            return .dark
+        }
+    }
 
     var body: some Scene {
         // Single Main Report Window
@@ -59,6 +168,7 @@ struct LemmaGaugeApp: App {
                 appDelegate.onReopenMainWindow = { [openWindow] in
                     openWindow(id: Self.mainWindowID)
                 }
+                appDelegate.scheduleTopLevelMenuBarSort()
             }
             .onChange(of: showWordCountWidget) { _, newValue in
                 viewModel.showWordCountWidget = newValue
@@ -85,9 +195,33 @@ struct LemmaGaugeApp: App {
             .onChange(of: storedCustomModelID) { _, newValue in
                 geminiSettings.customModelID = newValue
             }
+            .onChange(of: storedAppearanceModeRaw) { _, _ in
+                applyAppAppearance()
+            }
+            .preferredColorScheme(preferredColorScheme)
         }
         .defaultSize(width: 680, height: 660)
         .commands {
+            // Keep "About LemmaGauge" under the App Name menu opening the full About view
+            CommandGroup(replacing: .appInfo) {
+                Button("About LemmaGauge") {
+                    openHelpTopic("about-lemmagauge")
+                }
+            }
+
+            // Remove Settings from under the App Name menu ("LemmaGauge")
+            CommandGroup(replacing: .appSettings) {
+                EmptyView()
+            }
+
+            // Top-level "Settings" menu on the same row as "Help" (sorted alphabetically with peer menus)
+            CommandMenu("Settings") {
+                SettingsLink {
+                    Text("Open Settings…")
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+
             CommandGroup(after: .windowList) {
                 Button("Show LemmaGauge Report") {
                     openAndFocusMainWindow()
@@ -103,7 +237,8 @@ struct LemmaGaugeApp: App {
 
             // App Menu Bar: Help Section
             // macOS renders its native Help Search box at the very top automatically;
-            // Search Help… is fixed as the top custom item, followed by the 8 items sorted alphabetically.
+            // Search Help… is fixed as the top custom item, followed by the 7 Help items sorted alphabetically.
+            // ("About LemmaGauge" lives in the App Name menu while remaining searchable in HelpCatalog.)
             CommandGroup(replacing: .help) {
                 Button("Search Help…") {
                     openHelpSearch()
@@ -112,12 +247,7 @@ struct LemmaGaugeApp: App {
 
                 Divider()
 
-                // 1. About
-                Button(HelpMenuItem.about.title) {
-                    openHelpTopic("about-lemmagauge")
-                }
-
-                // 2. Features and Usage guide
+                // 1. Features and Usage guide
                 Menu(HelpMenuItem.featuresAndUsageGuide.title) {
                     Button("Quick Start & Menu Bar Widgets") {
                         openHelpTopic("features-quickstart")
@@ -218,6 +348,7 @@ struct LemmaGaugeApp: App {
         // Single Searchable Help Viewer Window
         Window("LemmaGauge Help", id: Self.helpWindowID) {
             HelpViewerWindow(helpState: helpState)
+                .preferredColorScheme(preferredColorScheme)
         }
         .defaultSize(width: 720, height: 500)
 
@@ -229,6 +360,7 @@ struct LemmaGaugeApp: App {
                 showCharacterCountWidget: $showCharacterCountWidget,
                 onOpenMainWindow: openAndFocusMainWindow
             )
+            .preferredColorScheme(preferredColorScheme)
         } label: {
             Text(viewModel.wordWidgetLabel)
                 .font(.system(size: 12, weight: .medium).monospacedDigit())
@@ -244,6 +376,7 @@ struct LemmaGaugeApp: App {
                 showCharacterCountWidget: $showCharacterCountWidget,
                 onOpenMainWindow: openAndFocusMainWindow
             )
+            .preferredColorScheme(preferredColorScheme)
         } label: {
             Text(viewModel.characterWidgetLabel)
                 .font(.system(size: 12, weight: .medium).monospacedDigit())
@@ -262,9 +395,11 @@ struct LemmaGaugeApp: App {
                 storedGeminiModelRaw: $storedGeminiModelRaw,
                 storedCustomModelID: $storedCustomModelID,
                 storedAIConsentAccepted: $storedAIConsentAccepted,
+                storedAppearanceModeRaw: $storedAppearanceModeRaw,
                 captureCoordinator: captureCoordinator,
                 geminiSettings: geminiSettings
             )
+            .preferredColorScheme(preferredColorScheme)
         }
     }
 
@@ -284,6 +419,26 @@ struct LemmaGaugeApp: App {
             hasAcceptedThirdPartyAIConsent: storedAIConsentAccepted,
             consentTimestamp: storedAIConsentAccepted ? Date() : nil
         )
+        applyAppAppearance()
+    }
+
+    private func applyAppAppearance() {
+        switch appearanceMode {
+        case .system:
+            NSApplication.shared.appearance = nil
+        case .light:
+            NSApplication.shared.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    private func toggleLightDarkMode() {
+        let effective = NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
+        let currentIsDark = (effective == .darkAqua)
+        let nextMode = appearanceMode.toggledLightDark(currentSystemIsDark: currentIsDark)
+        storedAppearanceModeRaw = nextMode.rawValue
+        applyAppAppearance()
     }
 
     private func openAndFocusMainWindow() {

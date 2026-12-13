@@ -3,11 +3,10 @@ import Testing
 
 @Suite("Help Menu Alphabetical Order, Search Catalog & Report Operator Tests")
 struct HelpCatalogAndSearchTests {
-    @Test("All 8 Help menu items below Search Help sort strictly alphabetically")
+    @Test("All Help dropdown items below Search Help sort strictly alphabetically and exclude About")
     func helpMenuItemsAlphabeticalOrder() {
-        let sortedTitles = HelpMenuItem.allCases.sorted().map(\.title)
+        let dropdownTitles = HelpMenuItem.helpMenuDropdownCases.map(\.title)
         let expected = [
-            "About",
             "Features and Usage guide",
             "Insert Search Operator",
             "Legal & Licenses",
@@ -16,7 +15,9 @@ struct HelpCatalogAndSearchTests {
             "Search Operator & Command Reference",
             "Third Party Notices & Consent",
         ]
-        #expect(sortedTitles == expected)
+        #expect(dropdownTitles == expected)
+        // About remains preserved and searchable in HelpCatalog
+        #expect(HelpCatalog.topic(id: "about-lemmagauge") != nil)
     }
 
     @Test("HelpCatalog search matches topics by title, keyword, and body and returns all on empty query")
@@ -104,6 +105,13 @@ struct HelpCatalogAndSearchTests {
 
         vm.clearSearchQuery()
         #expect(vm.filteredSections.count == 2)
+    }
+
+    @Test("Top-level menu bar items on the same row as Help sort strictly alphabetically after App Name menu")
+    func topLevelMenuBarAlphabeticalOrder() {
+        let input = ["LemmaGauge", "File", "Edit", "View", "Settings", "Window", "Help"]
+        let sorted = MenuBarTopLevelSorter.sortedTopLevelMenuTitles(input)
+        #expect(sorted == ["LemmaGauge", "Edit", "File", "Help", "Settings", "View", "Window"])
     }
 
     @Test("ZeroPIIDiagnosticBuilder outputs safe metadata without user text or secrets")

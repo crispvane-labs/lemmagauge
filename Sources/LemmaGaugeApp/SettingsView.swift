@@ -12,6 +12,7 @@ struct SettingsView: View {
     @Binding var storedGeminiModelRaw: String
     @Binding var storedCustomModelID: String
     @Binding var storedAIConsentAccepted: Bool
+    @Binding var storedAppearanceModeRaw: String
 
     let captureCoordinator: SelectionCaptureCoordinator
     let geminiSettings: GeminiSettingsController
@@ -26,6 +27,15 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                settingsCard(title: "Appearance (Switch Light/Dark modes)") {
+                    Picker("Color Scheme", selection: $storedAppearanceModeRaw) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            Text(mode.displayTitle).tag(mode.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
                 settingsCard(title: "Menu Bar Widgets") {
                     Toggle("Show Word Count Widget (W)", isOn: $showWordCountWidget)
                     Toggle("Show Character Count Widget (C)", isOn: $showCharacterCountWidget)
@@ -149,37 +159,13 @@ struct SettingsView: View {
                         .foregroundStyle(palette.ink)
                     }
                 }
-
-                settingsCard(title: "About, Privacy & Support") {
-                    HStack {
-                        Text("Privacy Policy")
-                        Spacer()
-                        Link(
-                            "View Privacy Policy",
-                            destination: URL(string: "https://www.curatedtech.au/p/lemmagauge-privacy-policy.html")!
-                        )
-                        .underline()
-                    }
-                    HStack {
-                        Text("Support & Security")
-                        Spacer()
-                        Link(
-                            "Report an Issue or Vulnerability",
-                            destination: URL(string: "https://github.com/crispvane-labs/lemmagauge/issues")!
-                        )
-                        .underline()
-                    }
-                    Text("LemmaGauge operates locally with zero developer telemetry or analytics. Deep AI linguistic analysis is strictly optional, advisory-only, and labeled on-screen.")
-                        .font(.caption)
-                        .foregroundStyle(palette.secondaryInk)
-                }
             }
             .padding(18)
         }
         .background(palette.surface)
         .foregroundStyle(palette.ink)
         .tint(palette.ink)
-        .frame(width: 560, height: 640)
+        .frame(width: 560, height: 560)
         .sheet(isPresented: $showConsentSheet) {
             AIConsentSheet(
                 onAccept: {

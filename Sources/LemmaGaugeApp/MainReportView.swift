@@ -25,7 +25,6 @@ struct MainReportView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     captureStatusBanner
                     fixedTopMetricsCard
-                    liveInputCard
                     reportSearchFilterBar
                     dynamicReportSections
                 }
@@ -181,36 +180,6 @@ struct MainReportView: View {
         .accessibilityIdentifier(accessibilityIdentifier)
     }
 
-    /// Live text input area (mirrors highlighted text and supports direct typing/pasting).
-    private var liveInputCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Analyzed Text")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(palette.ink)
-                Spacer()
-                if !viewModel.sourceText.isEmpty {
-                    Button("Clear") {
-                        viewModel.clearText()
-                    }
-                    .buttonStyle(MonochromeOutlinedButtonStyle())
-                    .accessibilityLabel("Clear analyzed text")
-                }
-            }
-
-            TextEditor(text: $viewModel.sourceText)
-                .font(.body)
-                .foregroundStyle(palette.ink)
-                .scrollContentBackground(.hidden)
-                .frame(minHeight: 88, maxHeight: 150)
-                .padding(8)
-                .monochromeInputOutline(cornerRadius: 8)
-                .accessibilityLabel("Text to analyze")
-        }
-        .padding(14)
-        .monochromeCard(cornerRadius: 12)
-    }
-
     /// Live search/operator filter bar (works with `Help -> Insert Search Operator`).
     private var reportSearchFilterBar: some View {
         HStack(spacing: 8) {
@@ -246,7 +215,7 @@ struct MainReportView: View {
                 Text("No Linguistic Features Detected Yet")
                     .font(.headline)
                     .foregroundStyle(palette.ink)
-                Text("Highlight text in another app, copy text (with Clipboard Watch enabled), or type above to view live counts and relevant alphabetically sorted linguistic categories.")
+                Text("Highlight text in any app, use Services → Analyze with LemmaGauge, or copy text (with Clipboard Watch enabled) to view live counts and relevant alphabetically sorted linguistic categories.")
                     .font(.subheadline)
                     .foregroundStyle(palette.secondaryInk)
             }

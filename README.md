@@ -14,7 +14,7 @@ A local-first, zero-PII macOS writer's assistive utility that displays dynamic l
   - Deeper syntactic, structural, discourse, and rhetorical categories run via a user-supplied **Gemini Free API key** (stored strictly in macOS Keychain, gated behind explicit Apple Guideline `5.1.2(i)` opt-in consent, 700 ms debounce, prompt-injection fencing, and a 20-entry SHA-256 LRU cache).
 - **Dual-Channel macOS Architecture:**
   - **Direct Notarized (`Developer ID CA G2`):** Live cross-app Accessibility highlight tracking (`kAXSelectedTextAttribute`) with automatic exclusion of password managers, Terminal, and macOS Secure Input fields.
-  - **Mac App Store (`App Sandbox = Yes`):** `NSServices`, opt-in Clipboard Watch (ignoring concealed pasteboard items), and in-app text input.
+  - **Mac App Store (`App Sandbox = Yes`):** `NSServices` and opt-in Clipboard Watch (ignoring concealed pasteboard items).
 
 ## Build & Test (macOS `arm64`, Swift 6.2+)
 

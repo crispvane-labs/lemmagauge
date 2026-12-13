@@ -1,7 +1,8 @@
 import Foundation
 
-/// The 8 top-level Help menu items displayed below the fixed top Search Help item,
-/// sorted strictly alphabetically by `title`.
+/// The top-level Help menu items displayed below the fixed top Search Help item,
+/// sorted strictly alphabetically by `title`. (`About` lives under the App Name menu
+/// while remaining searchable in `HelpCatalog`.)
 public enum HelpMenuItem: String, CaseIterable, Sendable, Equatable, Comparable {
     case about
     case featuresAndUsageGuide
@@ -11,6 +12,11 @@ public enum HelpMenuItem: String, CaseIterable, Sendable, Equatable, Comparable 
     case reportAConcern
     case searchOperatorAndCommandReference
     case thirdPartyNoticesAndConsent
+
+    /// Items rendered directly in the `Help` menu bar dropdown (excludes `About`, which lives in the App Name menu).
+    public static var helpMenuDropdownCases: [HelpMenuItem] {
+        allCases.filter { $0 != .about }.sorted()
+    }
 
     public var title: String {
         switch self {
@@ -215,6 +221,7 @@ public enum HelpCatalog {
             • Two independent macOS menu bar widgets display live Word Count (W) and Character Count (C).
             • A single main window renders Fixed Row 1 (Word Count), Fixed Row 2 (Character Count), and alphabetically sorted numbered lists for only the linguistic and rhetorical features relevant to your highlighted text.
             • Core word, character, punctuation/grapheme, and Nine Parts of Speech metrics run 100% offline via Apple's NaturalLanguage framework.
+            • LemmaGauge operates locally with zero developer telemetry or analytics. Deep AI linguistic analysis is strictly optional, advisory-only, and labeled on-screen.
             """,
             keywords: ["about", "version", "contributors", "arm64", "overview"]
         ),
@@ -238,7 +245,7 @@ public enum HelpCatalog {
             summary: "Direct Notarized Accessibility live capture vs. Mac App Store Sandbox fallback.",
             body: """
             • Direct Channel: Grant Accessibility permission in Settings (⌘,) so highlighting text in Notes, Pages, Safari, or editors updates both menu bar widgets automatically.
-            • Mac App Store Sandbox Channel: Uses macOS Services (Analyze with LemmaGauge), Opt-In Clipboard Watch, and the in-app Analyzed Text pane with App Sandbox strictly enabled.
+            • Mac App Store Sandbox Channel: Uses macOS Services (Analyze with LemmaGauge) and Opt-In Clipboard Watch with App Sandbox strictly enabled.
             • Use Pause Sync in the main window header anytime to freeze live updates while keeping current metrics visible.
             """,
             keywords: ["accessibility", "highlight", "clipboard", "services", "sandbox", "pause"]
@@ -416,6 +423,19 @@ public enum HelpCatalog {
                 .lowercased()
             return terms.allSatisfy { haystack.contains($0) }
         }
+    }
+}
+
+/// Sorts top-level macOS menu bar items on the same row as `Help` strictly alphabetically
+/// while preserving index 0 (the macOS application name menu, e.g., `LemmaGauge`).
+public enum MenuBarTopLevelSorter {
+    public static func sortedTopLevelMenuTitles(_ titles: [String]) -> [String] {
+        guard titles.count > 2 else { return titles }
+        let appMenu = titles[0]
+        let sortedPeerMenus = titles.dropFirst().sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+        return [appMenu] + sortedPeerMenus
     }
 }
 

@@ -5,7 +5,7 @@ import Observation
 @MainActor
 @Observable
 public final class LemmaGaugeViewModel {
-    public var sourceText: String {
+    public private(set) var sourceText: String {
         didSet {
             recomputeLocalReport()
             scheduleDebouncedAIAnalysis()
