@@ -32,3 +32,8 @@ swift run LemmaGaugeApp
 - **Software Bill of Materials (CycloneDX 1.5):** See [sbom.cdx.json](./sbom.cdx.json)
 - **Prototype User Guide & Tester Checklist (`v0.1`):** See [docs/USER_GUIDE_AND_CHECKLIST_V0_1.md](./docs/USER_GUIDE_AND_CHECKLIST_V0_1.md)
 - **License:** MIT License (see [LICENSE](./LICENSE)). Source code licensing grants no rights to use the `LemmaGauge` name, icons, or store listing assets.
+
+## Official Website & Legal Documentation
+
+- **Official Website:** [https://www.crispvanelabs.com/](https://www.crispvanelabs.com/)
+- **Privacy Policy:** [https://www.crispvanelabs.com/lemmagauge-privacy](https://www.crispvanelabs.com/lemmagauge-privacy)

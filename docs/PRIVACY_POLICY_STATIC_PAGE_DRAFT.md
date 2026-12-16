@@ -1,7 +1,7 @@
 # Blogger Static Page Draft — LemmaGauge Privacy Policy
 
 **Target Static Page Path (Publish as static Page `/p/...`, never as a blog post):**  
-`https://www.curatedtech.au/p/lemmagauge-privacy-policy.html`  
+`https://www.crispvanelabs.com/lemmagauge-privacy`  
 **Page Title:** `LemmaGauge Privacy Policy`
 
 ---

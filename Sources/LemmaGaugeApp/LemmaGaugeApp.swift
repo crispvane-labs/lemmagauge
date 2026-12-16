@@ -507,7 +507,7 @@ struct LemmaGaugeApp: App {
                     }
                     Divider()
                     Button("Privacy Policy") {
-                        if let url = URL(string: "https://www.curatedtech.au/p/lemmagauge-privacy-policy.html") {
+                        if let url = URL(string: "https://www.crispvanelabs.com/lemmagauge-privacy") {
                             openURL(url)
                         }
                     }
