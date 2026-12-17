@@ -18,6 +18,7 @@ struct SettingsView: View {
 
     let captureCoordinator: SelectionCaptureCoordinator
     let geminiSettings: GeminiSettingsController
+    let shortcutStore: ShortcutPreferencesStore
 
     @State private var apiKeyInput: String = ""
     @State private var showConsentSheet: Bool = false
@@ -169,13 +170,17 @@ struct SettingsView: View {
                         .foregroundStyle(palette.ink)
                     }
                 }
+
+                settingsCard(title: "Shortcut Keys (Alphabetical)") {
+                    ShortcutKeysSettingsEditor(shortcutStore: shortcutStore)
+                }
             }
             .padding(18)
         }
         .background(palette.surface)
         .foregroundStyle(palette.ink)
         .tint(palette.ink)
-        .frame(width: 560, height: 560)
+        .frame(width: 600, height: 640)
         .sheet(isPresented: $showConsentSheet) {
             AIConsentSheet(
                 onAccept: {

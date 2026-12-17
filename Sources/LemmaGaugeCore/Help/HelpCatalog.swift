@@ -11,6 +11,7 @@ public enum HelpMenuItem: String, CaseIterable, Sendable, Equatable, Comparable 
     case privacyAndSecurity
     case reportAConcern
     case searchOperatorAndCommandReference
+    case shortcutKeys
     case thirdPartyNoticesAndConsent
 
     /// Items rendered directly in the `Help` menu bar dropdown (excludes `About`, which lives in the App Name menu).
@@ -34,6 +35,8 @@ public enum HelpMenuItem: String, CaseIterable, Sendable, Equatable, Comparable 
             return "Report a Concern"
         case .searchOperatorAndCommandReference:
             return "Search Operator & Command Reference"
+        case .shortcutKeys:
+            return "Shortcut Keys"
         case .thirdPartyNoticesAndConsent:
             return "Third Party Notices & Consent"
         }
@@ -281,7 +284,7 @@ public enum HelpCatalog {
             title: "BYOK Gemini Free API Setup",
             summary: "Configure your own free Gemini API key in macOS Keychain with explicit opt-in consent.",
             body: """
-            1. Open Settings (⌘,) and scroll to Gemini Free AI Analysis (Bring Your Own Key).
+            1. Open Settings (Settings → Open Settings) and scroll to Gemini Free AI Analysis (Bring Your Own Key).
             2. Paste your personal Gemini Free API key and click Save to Keychain. Your key is stored exclusively in macOS Keychain (never in UserDefaults or logs).
             3. Click Review & Enable Consent… to review the Apple Guideline 5.1.2(i) disclosure and explicitly opt in.
             4. LemmaGauge debounces AI requests by 700 ms and caches the last 20 selections in memory to respect free-tier rate limits.
@@ -292,9 +295,9 @@ public enum HelpCatalog {
             id: "search-operator-reference",
             group: .searchOperatorAndCommandReference,
             title: "Search Operator & Command Reference",
-            summary: "All report filter operators and macOS keyboard shortcuts.",
+            summary: "All live report filter operators for narrowing statistical analysis categories.",
             body: """
-            Report Search Operators (press ⌘F in the main window or use Help → Insert Search Operator):
+            Report Search Operators (type in the main window search bar or use Help → Insert Search Operator):
             • category:<name>  — Filter to categories matching <name> (e.g., category:tropes, category:speech)
             • source:local     — Show only On-Device offline sections (and hybrid sections)
             • source:ai        — Show only AI-Assisted (Gemini) sections (and hybrid sections)
@@ -302,15 +305,21 @@ public enum HelpCatalog {
             • word:<term>      — Filter items whose label, value, or evidence contains <term>
 
             Keyboard Shortcuts:
-            • ⌘0     Show LemmaGauge Report window
-            • ⌘F     Focus Report Search filter bar
-            • ⇧⌘C    Copy Numbered Report to clipboard
-            • ⌘,     Open App Settings
-            • ⇧⌘?    Open Search Help
-            • ⌘W     Close active window
-            • ⌘Q     Quit LemmaGauge
+            All app shortcut keys start unassigned by default on a fresh install. Open Help → Shortcut Keys to view the alphabetical list of all app elements and their current assignments, or open Settings → Shortcut Keys to assign custom shortcuts.
             """,
             keywords: ["operator", "search", "command", "shortcut", "category:", "source:local", "source:ai", "word:"]
+        ),
+        HelpTopic(
+            id: "shortcut-keys-guide",
+            group: .shortcutKeys,
+            title: "Shortcut Keys",
+            summary: "Alphabetical guide to all app elements and their currently assigned keyboard shortcuts.",
+            body: """
+            By default on a fresh installation or first startup, no keyboard shortcuts are assigned to any LemmaGauge element or function.
+
+            You can assign, change, clear, or reset shortcut keys for every element of the app at any time in Settings → Shortcut Keys. The alphabetical table below updates live whenever you change your shortcuts.
+            """,
+            keywords: ["shortcut", "shortcuts", "hotkey", "hotkeys", "keybinding", "keyboard", "keys", "unassigned", "settings"]
         ),
         HelpTopic(
             id: "legal-mit-license",

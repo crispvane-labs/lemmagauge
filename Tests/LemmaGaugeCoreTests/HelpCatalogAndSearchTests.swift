@@ -13,11 +13,13 @@ struct HelpCatalogAndSearchTests {
             "Privacy & Security",
             "Report a Concern",
             "Search Operator & Command Reference",
+            "Shortcut Keys",
             "Third Party Notices & Consent",
         ]
         #expect(dropdownTitles == expected)
-        // About remains preserved and searchable in HelpCatalog
+        // About and Shortcut Keys remain preserved and searchable in HelpCatalog
         #expect(HelpCatalog.topic(id: "about-lemmagauge") != nil)
+        #expect(HelpCatalog.topic(id: "shortcut-keys-guide") != nil)
     }
 
     @Test("HelpCatalog search matches topics by title, keyword, and body and returns all on empty query")

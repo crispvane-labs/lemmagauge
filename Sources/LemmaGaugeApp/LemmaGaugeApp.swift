@@ -16,6 +16,11 @@ enum PreferenceKey {
     static let geminiAIConsentVersion = "geminiAIConsentVersion"
     static let geminiAIConsentTimestamp = "geminiAIConsentTimestamp"
     static let appAppearanceMode = "appAppearanceMode"
+    static let customShortcutBindings = "customShortcutBindings"
+}
+
+extension Notification.Name {
+    static let lemmaGaugeFocusReportSearch = Notification.Name("com.crispvanelabs.lemmagauge.focusReportSearch")
 }
 
 /// Owns the long-lived models and keeps them in sync with persisted preferences for the whole process
@@ -32,6 +37,9 @@ final class AppRuntime {
     let viewModel = LemmaGaugeViewModel()
     let captureCoordinator = SelectionCaptureCoordinator()
     let geminiSettings = GeminiSettingsController()
+    let shortcutStore = ShortcutPreferencesStore { json in
+        UserDefaults.standard.set(json, forKey: PreferenceKey.customShortcutBindings)
+    }
 
     private var defaultsObserver: (any NSObjectProtocol)?
     private var isStarted = false
@@ -95,6 +103,7 @@ final class AppRuntime {
         )
         if geminiSettings.consentState != restoredConsent { geminiSettings.consentState = restoredConsent }
 
+        shortcutStore.load(fromJSON: defaults.string(forKey: PreferenceKey.customShortcutBindings))
         applyAppAppearance()
     }
 
@@ -353,6 +362,7 @@ struct LemmaGaugeApp: App {
     private var viewModel: LemmaGaugeViewModel { AppRuntime.shared.viewModel }
     private var captureCoordinator: SelectionCaptureCoordinator { AppRuntime.shared.captureCoordinator }
     private var geminiSettings: GeminiSettingsController { AppRuntime.shared.geminiSettings }
+    private var shortcutStore: ShortcutPreferencesStore { AppRuntime.shared.shortcutStore }
     @State private var helpState = HelpViewerState()
 
     @AppStorage(PreferenceKey.showWordCountWidget) private var showWordCountWidget = true
@@ -410,6 +420,16 @@ struct LemmaGaugeApp: App {
                 Button("About LemmaGauge") {
                     openHelpTopic("about-lemmagauge")
                 }
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .aboutLemmaGauge))
+            }
+
+            // Replace default app termination item so Quit has no shortcut on vanilla install
+            // and respects any custom shortcut assigned in Settings -> Shortcut Keys.
+            CommandGroup(replacing: .appTermination) {
+                Button("Quit LemmaGauge") {
+                    NSApplication.shared.terminate(nil)
+                }
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .quitLemmaGauge))
             }
 
             // Remove Settings from under the App Name menu ("LemmaGauge")
@@ -422,31 +442,54 @@ struct LemmaGaugeApp: App {
                 SettingsLink {
                     Text("Open Settings")
                 }
-                .keyboardShortcut(",", modifiers: .command)
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .openSettings))
             }
 
             CommandGroup(after: .windowList) {
                 Button("Show LemmaGauge Report") {
                     openAndFocusMainWindow()
                 }
-                .keyboardShortcut("0", modifiers: .command)
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .showLemmaGaugeReport))
             }
             CommandGroup(after: .pasteboard) {
                 Button("Copy Numbered Report") {
                     copyReportToPasteboard()
                 }
-                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .copyNumberedReport))
+
+                Button("Focus Report Search") {
+                    openAndFocusMainWindow()
+                    NotificationCenter.default.post(name: .lemmaGaugeFocusReportSearch, object: nil)
+                }
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .focusReportSearch))
+
+                Button(viewModel.isLiveCapturePaused ? "Resume Live Capture" : "Pause Live Capture") {
+                    viewModel.isLiveCapturePaused.toggle()
+                }
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .pauseOrResumeLiveCapture))
+            }
+
+            CommandGroup(after: .toolbar) {
+                Button(showWordCountWidget ? "Hide Word Count Widget" : "Show Word Count Widget") {
+                    showWordCountWidget.toggle()
+                }
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .toggleWordCountWidget))
+
+                Button(showCharacterCountWidget ? "Hide Character Count Widget" : "Show Character Count Widget") {
+                    showCharacterCountWidget.toggle()
+                }
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .toggleCharacterCountWidget))
             }
 
             // App Menu Bar: Help Section
             // macOS renders its native Help Search box at the very top automatically;
-            // Search Help is fixed as the top custom item, followed by the 7 Help items sorted alphabetically.
+            // Search Help is fixed as the top custom item, followed by the 8 Help items sorted alphabetically.
             // ("About LemmaGauge" lives in the App Name menu while remaining searchable in HelpCatalog.)
             CommandGroup(replacing: .help) {
                 Button("Search Help") {
                     openHelpSearch()
                 }
-                .keyboardShortcut("?", modifiers: [.command, .shift])
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .searchHelp))
 
                 Divider()
 
@@ -479,6 +522,7 @@ struct LemmaGaugeApp: App {
                         viewModel.clearSearchQuery()
                         openAndFocusMainWindow()
                     }
+                    .optionalKeyboardShortcut(shortcutStore.binding(for: .clearSearchFilter))
                 }
 
                 // 4. Legal & Licenses
@@ -529,12 +573,19 @@ struct LemmaGaugeApp: App {
                     Button("Copy Diagnostic Summary (Zero-PII)") {
                         copyZeroPIIDiagnostics()
                     }
+                    .optionalKeyboardShortcut(shortcutStore.binding(for: .copyDiagnosticSummary))
                 }
 
-                // 7. Search Operator & Command Reference
+                // 6. Search Operator & Command Reference
                 Button(HelpMenuItem.searchOperatorAndCommandReference.title) {
                     openHelpTopic("search-operator-reference")
                 }
+
+                // 7. Shortcut Keys (alphabetical guide to all app shortcuts)
+                Button(HelpMenuItem.shortcutKeys.title) {
+                    openHelpTopic("shortcut-keys-guide")
+                }
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .shortcutKeysGuide))
 
                 // 8. Third Party Notices & Consent
                 Menu(HelpMenuItem.thirdPartyNoticesAndConsent.title) {
@@ -550,7 +601,7 @@ struct LemmaGaugeApp: App {
 
         // Single Searchable Help Viewer Window
         Window("LemmaGauge Help", id: Self.helpWindowID) {
-            HelpViewerWindow(helpState: helpState)
+            HelpViewerWindow(helpState: helpState, shortcutStore: shortcutStore)
                 .preferredColorScheme(preferredColorScheme)
         }
         .defaultSize(width: 720, height: 500)
@@ -559,6 +610,7 @@ struct LemmaGaugeApp: App {
         MenuBarExtra(isInserted: $showWordCountWidget) {
             MenuBarWidgetPopover(
                 viewModel: viewModel,
+                shortcutStore: shortcutStore,
                 showWordCountWidget: $showWordCountWidget,
                 showCharacterCountWidget: $showCharacterCountWidget,
                 onOpenMainWindow: openAndFocusMainWindow
@@ -575,6 +627,7 @@ struct LemmaGaugeApp: App {
         MenuBarExtra(isInserted: $showCharacterCountWidget) {
             MenuBarWidgetPopover(
                 viewModel: viewModel,
+                shortcutStore: shortcutStore,
                 showWordCountWidget: $showWordCountWidget,
                 showCharacterCountWidget: $showCharacterCountWidget,
                 onOpenMainWindow: openAndFocusMainWindow
@@ -587,7 +640,7 @@ struct LemmaGaugeApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        // App Settings Scene (Cmd + ,)
+        // App Settings Scene
         Settings {
             SettingsView(
                 showWordCountWidget: $showWordCountWidget,
@@ -602,7 +655,8 @@ struct LemmaGaugeApp: App {
                 storedAIConsentTimestamp: $storedAIConsentTimestamp,
                 storedAppearanceModeRaw: $storedAppearanceModeRaw,
                 captureCoordinator: captureCoordinator,
-                geminiSettings: geminiSettings
+                geminiSettings: geminiSettings,
+                shortcutStore: shortcutStore
             )
             .preferredColorScheme(preferredColorScheme)
         }

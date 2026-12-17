@@ -6,6 +6,7 @@ import SwiftUI
 struct MenuBarWidgetPopover: View {
     @Environment(\.colorScheme) private var colorScheme
     let viewModel: LemmaGaugeViewModel
+    let shortcutStore: ShortcutPreferencesStore
     @Binding var showWordCountWidget: Bool
     @Binding var showCharacterCountWidget: Bool
     let onOpenMainWindow: () -> Void
@@ -72,7 +73,7 @@ struct MenuBarWidgetPopover: View {
                     NSApplication.shared.terminate(nil)
                 }
                 .buttonStyle(MonochromeOutlinedButtonStyle())
-                .keyboardShortcut("q")
+                .optionalKeyboardShortcut(shortcutStore.binding(for: .quitLemmaGauge))
             }
         }
         .padding(14)

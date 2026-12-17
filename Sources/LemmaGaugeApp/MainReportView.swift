@@ -46,6 +46,9 @@ struct MainReportView: View {
         .onChange(of: copiedConfirmation) { _, isCopied in
             if isCopied { announce("Report copied to clipboard") }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .lemmaGaugeFocusReportSearch)) { _ in
+            isReportSearchFocused = true
+        }
     }
 
     private func announce(_ message: String?) {

@@ -25,6 +25,7 @@ final class HelpViewerState {
 struct HelpViewerWindow: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var helpState: HelpViewerState
+    @Bindable var shortcutStore: ShortcutPreferencesStore
     @FocusState private var isSearchFieldFocused: Bool
 
     private var palette: MonochromePalette {
@@ -112,6 +113,10 @@ struct HelpViewerWindow: View {
                                 .foregroundStyle(palette.ink)
                                 .lineSpacing(4)
                                 .textSelection(.enabled)
+
+                            if topic.id == "shortcut-keys-guide" {
+                                shortcutKeysLiveTable
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(20)
@@ -148,6 +153,49 @@ struct HelpViewerWindow: View {
         .onChange(of: helpState.focusSearchFieldTrigger) { _, _ in
             isSearchFieldFocused = true
         }
+    }
+
+    private var shortcutKeysLiveTable: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Rectangle()
+                .fill(palette.outline)
+                .frame(height: 1)
+
+            HStack {
+                Text("All App Shortcut Keys (Alphabetical)")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(palette.ink)
+                Spacer()
+                SettingsLink {
+                    Text("Customize in Settings")
+                }
+                .buttonStyle(MonochromeOutlinedButtonStyle())
+            }
+
+            VStack(spacing: 6) {
+                ForEach(shortcutStore.alphabeticalGuideRows()) { row in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(palette.ink)
+                            Text(row.appArea)
+                                .font(.caption2)
+                                .foregroundStyle(palette.secondaryInk)
+                        }
+                        Spacer()
+                        Text(row.bindingDisplay)
+                            .font(.system(.caption, design: .monospaced).weight(row.isAssigned ? .semibold : .regular))
+                            .monochromeBadge(filled: row.isAssigned)
+                            .accessibilityLabel("\(row.title): \(row.binding?.accessibilityDescription ?? "Not assigned")")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .monochromeCard(cornerRadius: 8)
+                }
+            }
+        }
+        .padding(.top, 4)
     }
 }
 #endif
